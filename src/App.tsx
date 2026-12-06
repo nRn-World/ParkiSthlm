@@ -172,13 +172,13 @@ type BeforeInstallPromptEvent = Event & {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 };
 
-// Publika Overpass-instanser med hela världen. overpass-api.de hänger ofta, så den snabba
-// franska speglingen går först. (overpass.osm.ch täcker bara Schweiz och ger tomt för Sverige.)
-// Varje försök har en tidsgräns så att en långsam instans inte kan låsa gränssnittet.
+// Publika Overpass-instanser. private.coffee är snabbast och mest stabil just nu,
+// följt av overpass-api.de. Varje försök har en tidsgräns så att en långsam instans
+// inte kan låsa gränssnittet.
 const OVERPASS_ENDPOINTS = [
-  "https://overpass.openstreetmap.fr/api/interpreter",
-  "https://overpass-api.de/api/interpreter",
   "https://overpass.private.coffee/api/interpreter",
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.openstreetmap.fr/api/interpreter",
 ];
 const OVERPASS_TIMEOUT_MS = 15_000;
 const MAX_AREA_RADIUS_KM = 5;
@@ -1494,11 +1494,17 @@ function parseOfficialRuleParking(payload: unknown, rule: OfficialRule): Parking
 
 async function fetchOverpass(query: string) {
   let lastError: Error | undefined;
+  const body = `data=${encodeURIComponent(query)}`;
   for (const endpoint of OVERPASS_ENDPOINTS) {
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), OVERPASS_TIMEOUT_MS);
     try {
-      const response = await fetch(`${endpoint}?data=${encodeURIComponent(query)}`, { signal: controller.signal });
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+        body,
+        signal: controller.signal,
+      });
       if (!response.ok) throw new Error(`Overpass svarade ${response.status}`);
       return await response.json();
     } catch (error) {
@@ -1518,21 +1524,24 @@ function bundledDataUrls(fileName: string) {
 }
 
 async function fetchJsonWithBundledFallback(apiUrl: string, fileName: string, init?: RequestInit) {
-  try {
-    const response = await fetch(apiUrl, init);
-    if (response.ok && (response.headers.get("content-type") ?? "").includes("json")) return response.json();
-  } catch {
-    // GitHub Pages has no API proxy, so use the bundled public-data snapshot.
+  // Den inbyggda appen (Capacitor) har ingen lokal /api-proxy, så hoppa direkt till paketerad data.
+  if (!isNativeApp()) {
+    try {
+      const response = await fetch(apiUrl, init);
+      if (response.ok && (response.headers.get("content-type") ?? "").includes("json")) return response.json();
+    } catch {
+      // GitHub Pages has no API proxy, so use the bundled public-data snapshot.
+    }
   }
 
   for (const bundledUrl of bundledDataUrls(fileName)) {
     try {
       const bundledResponse = await fetch(bundledUrl);
-      if (bundledResponse.ok && (bundledResponse.headers.get("content-type") ?? "").includes("json")) {
-        return bundledResponse.json();
+      if (bundledResponse.ok) {
+        return await bundledResponse.json();
       }
     } catch {
-      // Nätfel på den här adressen – prova nästa.
+      // Nätfel eller ogiltig JSON på den här adressen – prova nästa.
     }
   }
 
@@ -2089,14 +2098,23 @@ function App() {
   }, [clock, notifyParkedCar, parkedCar, parkedCarTariff]);
 
   const fetchNearbyOsmParking = useCallback(async (scope: AreaScope) => {
-    if (!navigator.onLine) return;
     const [lat, lng] = scope.center;
-    const around = `around:${Math.round(scope.radiusKm * 1000)},${lat},${lng}`;
-    const query = `[out:json][timeout:55];(nwr["amenity"="parking"](${around});nwr["amenity"="parking_entrance"](${around});nwr["amenity"="parking_space"](${around});nwr["amenity"="charging_station"](${around}););out center tags;`;
+    const radiusMeters = Math.round(scope.radiusKm * 1000);
+    const cacheKey = `parksthlm-osm-nearby-${lat.toFixed(3)}-${lng.toFixed(3)}-${Math.round(radiusMeters / 250) * 250}`;
+    const cached = await readJsonCache<{ timestamp: number; places: ParkingPlace[] }>(cacheKey);
+    if (cached && Array.isArray(cached.places) && Date.now() - cached.timestamp < 6 * 60 * 60 * 1000) {
+      setAllParking((previous) => mergePlacesById(previous, cached.places));
+      return;
+    }
+    if (!navigator.onLine) return;
+    const around = `around:${radiusMeters},${lat},${lng}`;
+    const query = `[out:json][timeout:25];(nwr["amenity"="parking"](${around});nwr["amenity"="parking_entrance"](${around});nwr["amenity"="parking_space"](${around});nwr["amenity"="charging_station"](${around}););out center tags;`;
     const payload = await fetchOverpass(query);
     const byId = new Map<string, ParkingPlace>();
     parseOsmParking(payload).forEach((place) => byId.set(place.id, place));
-    setAllParking((previous) => mergePlacesById(previous, [...byId.values()]));
+    const places = [...byId.values()];
+    setAllParking((previous) => mergePlacesById(previous, places));
+    void writeJsonCache(cacheKey, { timestamp: Date.now(), places });
   }, []);
 
   const fetchGlobalOsmParking = useCallback(async (dataset: "garage" | "free") => {
@@ -2812,17 +2830,19 @@ function App() {
         : category === "all" || category === "street" || category === "free" || category === "resident" || typeof category === "number"
           ? ["ptillaten"]
           : [];
+    const tasks: Promise<unknown>[] = [fetchNearbyOsmParking(scope)];
+    if (officialRules.length > 0) tasks.push(fetchOfficialRuleParking(officialRules, scope));
+    if (category === "ev") tasks.push(Promise.allSettled([fetchEvCharging(), fetchOcmCharging(), fetchNobilCharging()]));
     try {
-      await Promise.all([
-        fetchNearbyOsmParking(scope),
-        officialRules.length > 0 ? fetchOfficialRuleParking(officialRules, scope) : Promise.resolve(),
-        category === "ev" ? Promise.all([fetchEvCharging(), fetchOcmCharging(), fetchNobilCharging()]) : Promise.resolve(),
-      ]);
-      showNotice(clampedToMaxRadius
-        ? `Kartvyn täcker mer än ${MAX_AREA_RADIUS_KM} km. Visar ${categoryLabel(category).toLowerCase()} inom ${Math.round(scope.radiusKm)} km från mitten – zooma in för fler platser.`
-        : `Visar ${categoryLabel(category).toLowerCase()} i aktuell kartvy`);
-    } catch {
-      showNotice("All parkeringsdata i kartvyn kunde inte hämtas. Sparad data visas.");
+      const results = await Promise.allSettled(tasks);
+      const anySucceeded = results.some((result) => result.status === "fulfilled");
+      if (anySucceeded) {
+        showNotice(clampedToMaxRadius
+          ? `Kartvyn täcker mer än ${MAX_AREA_RADIUS_KM} km. Visar ${categoryLabel(category).toLowerCase()} inom ${Math.round(scope.radiusKm)} km från mitten – zooma in för fler platser.`
+          : `Visar ${categoryLabel(category).toLowerCase()} i aktuell kartvy`);
+      } else {
+        showNotice("All parkeringsdata i kartvyn kunde inte hämtas. Sparad data visas.");
+      }
     } finally {
       setAreaLoading(false);
     }
