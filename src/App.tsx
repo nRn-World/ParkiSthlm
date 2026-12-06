@@ -11,6 +11,7 @@ import {
   getCurrentLocation,
   initNativeShell,
   isNativeApp,
+  locationErrorMessage,
   openExternalUrl as openNativeUrl,
   openNavigation,
   registerAndroidBackButton,
@@ -148,6 +149,9 @@ type ParkedCar = {
   // så de läses som null och appen visar då bara platsen.
   tariff: TariffId | null;
   tariffLabel: string | null;
+  // Priset som visades på platsen, även när det är ett p-hus med fast avgift
+  // (taxa 1–5 saknas då). Äldre sparade bilar saknar fältet.
+  priceLabel: string | null;
   reminder: boolean;
   reminderLead?: ReminderLeadMinutes;
   // Regnr-snapshot från profilen vid parkeringstillfället (valfritt).
@@ -315,7 +319,7 @@ function reminderLeadOf(parked: ParkedCar | null | undefined): ReminderLeadMinut
 
 function normalizeParkedCar(value: ParkedCar | null): ParkedCar | null {
   if (!value) return null;
-  return { ...value, reminderLead: reminderLeadOf(value) };
+  return { ...value, priceLabel: value.priceLabel ?? null, reminderLead: reminderLeadOf(value) };
 }
 
 type ServiceSeason = { startMonth: number; startDay: number; endMonth: number; endDay: number };
@@ -1834,6 +1838,8 @@ function App() {
   const parkedCarMarkerRef = useRef<MapLibreMarker | null>(null);
   const userMarkerRef = useRef<MapLibreMarker | null>(null);
   const lastGeocodeRef = useRef(0);
+  // Gör att ett sent svar på en gammal sökterm inte skriver över en nyare sökning.
+  const geocodeRequestRef = useRef(0);
   const lastMcFitCountRef = useRef(0);
   const routeInfoRef = useRef<RouteInfo | null>(null);
   const lastRerouteRef = useRef(0);
@@ -1860,6 +1866,11 @@ function App() {
   const [searching, setSearching] = useState(false);
   const [areaLoading, setAreaLoading] = useState(false);
   const [selectedParking, setSelectedParking] = useState<ParkingPlace | null>(null);
+  // Avståndet fryses när platsen väljs. Kartan flyttas till platsen samtidigt, och
+  // utan snapshotet visade kortet avstånd från den nya kartmitten i stället för från
+  // samma punkt som listraden räknade från.
+  const [selectedParkingDistance, setSelectedParkingDistance] = useState<number | null>(null);
+  const lastSelectedParkingIdRef = useRef<string | null>(null);
   const [selectedZone, setSelectedZone] = useState<TariffId | null>(null);
   const [userPosition, setUserPosition] = useState<LatLng | null>(null);
   const [searchPosition, setSearchPosition] = useState<LatLng | null>(null);
@@ -2004,7 +2015,11 @@ function App() {
   );
   const parkedCarStatus = useMemo(() => {
     if (!parkedCar) return null;
-    if (!parkedCarPrice) return "Taxan är inte karterad här – kontrollera skyltningen på gatan.";
+    if (!parkedCarPrice) {
+      return parkedCar.priceLabel
+        ? "Fast avgift enligt platsen – kontrollera skyltningen på gatan."
+        : "Taxan är inte karterad här – kontrollera skyltningen på gatan.";
+    }
     if (!parkedCarChange) return "Samma avgift dygnet runt.";
     const when = `${formatClock(parkedCarChange.at)} om ${formatDuration(parkedCarChange.at.getTime() - clock)}`;
     if (parkedCarPrice.amount === 0) return `Avgift ${parkedCarChange.amount} kr/tim börjar ${when}.`;
@@ -2029,6 +2044,26 @@ function App() {
   useEffect(() => {
     void setNativeStatusBar(darkMode);
   }, [darkMode]);
+
+  // Android WebView skalar all text med telefonens textstorlek. Menyns korta
+  // hjälpetiketter ska behålla sin kompakta storlek även vid 200 %, annars klipps
+  // de och menyraden tappar formen. Mät skalan och kompensera i CSS.
+  useEffect(() => {
+    const updateTextScale = () => {
+      const probe = document.createElement("span");
+      probe.textContent = "M";
+      probe.style.cssText =
+        "position:absolute;left:-9999px;top:0;font-size:100px;line-height:1;visibility:hidden;pointer-events:none;";
+      document.body.appendChild(probe);
+      const height = probe.getBoundingClientRect().height;
+      probe.remove();
+      const scale = height > 0 ? height / 100 : 1;
+      document.documentElement.style.setProperty("--app-text-scale", String(scale));
+    };
+    updateTextScale();
+    window.addEventListener("resize", updateTextScale);
+    return () => window.removeEventListener("resize", updateTextScale);
+  }, []);
 
   // Skalet runt webbvyn i den inbyggda appen: startbilden tas bort när appen är redo.
   useEffect(() => {
@@ -2869,6 +2904,18 @@ function App() {
   }, [filteredParking, focusPosition, query]);
 
   useEffect(() => {
+    if (!selectedParking) {
+      lastSelectedParkingIdRef.current = null;
+      setSelectedParkingDistance(null);
+      return;
+    }
+    // Bara när en ny plats väljs – kartans flygning ska inte ändra avståndet i kortet.
+    if (lastSelectedParkingIdRef.current === selectedParking.id) return;
+    lastSelectedParkingIdRef.current = selectedParking.id;
+    setSelectedParkingDistance(distanceKm(focusPosition, [selectedParking.lat, selectedParking.lng]));
+  }, [focusPosition, selectedParking]);
+
+  useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
     const source = map.getSource("street-rules") as unknown as { setData: (data: GeoFeatureCollection) => void } | undefined;
@@ -2984,6 +3031,85 @@ function App() {
     }
   };
 
+  // Adress- och områdesökning via Nominatim. Används när man skickar sökningen och,
+  // efter en kort paus, även när den lokala filtreringen inte hittar något. Utan det
+  // andra steget ger ett områdesnamn som "Slussen" bara "Ingen parkering matchar".
+  const geocodeSearchLocations = useCallback(async (rawValue: string, quiet = false) => {
+    const value = rawValue.trim();
+    if (!value) return;
+    const requestId = ++geocodeRequestRef.current;
+    setSearching(true);
+    try {
+      const elapsed = Date.now() - lastGeocodeRef.current;
+      if (elapsed < 1100) await new Promise((resolve) => window.setTimeout(resolve, 1100 - elapsed));
+      lastGeocodeRef.current = Date.now();
+      const params = new URLSearchParams({
+        q: `${value}, Stockholm`,
+        format: "jsonv2",
+        limit: "5",
+        countrycodes: "se",
+        addressdetails: "1",
+        "accept-language": lang,
+        bounded: "1",
+        viewbox: "17.75,59.48,18.35,59.15",
+      });
+      const response = await fetch(`https://nominatim.openstreetmap.org/search?${params.toString()}`, {
+        headers: { Accept: "application/json" },
+      });
+      if (!response.ok) throw new Error("Sökningen misslyckades");
+      const result = (await response.json()) as Array<{
+        display_name: string;
+        lat: string;
+        lon: string;
+        type: string;
+        address?: {
+          postcode?: string;
+          city?: string;
+          town?: string;
+          village?: string;
+          municipality?: string;
+          city_district?: string;
+          suburb?: string;
+        };
+      }>;
+      if (requestId !== geocodeRequestRef.current) return;
+      const hasHouseNum = /^\s*.+\s+\d+\s*$/.test(value);
+      const seen = new Set<string>();
+      const locations = result.flatMap((item) => {
+        const raw = item.display_name.replace(/, Sverige$/, "");
+        const parts = raw.split(",").map((s) => s.trim());
+        const address = item.address;
+        const locality = (/^164\s?\d\d/.test(address?.postcode ?? "") ? "Kista" : undefined)
+          || address?.town || address?.village || address?.city
+          || address?.city_district || address?.suburb || address?.municipality
+          || parts.slice(1, 3).join(", ");
+        const name = hasHouseNum ? value + ", " + locality : raw;
+        const key = name.toLowerCase();
+        if (seen.has(key)) return [];
+        seen.add(key);
+        return [{ name, lat: Number(item.lat), lng: Number(item.lon), type: item.type }];
+      });
+      setSearchLocations(locations);
+      if (locations.length === 0 && !quiet) {
+        showNotice("Ingen adress hittades i Stockholm");
+      }
+    } catch {
+      if (requestId === geocodeRequestRef.current && !quiet) showNotice("Adressökningen kunde inte nås just nu");
+    } finally {
+      if (requestId === geocodeRequestRef.current) setSearching(false);
+    }
+  }, [lang, showNotice]);
+
+  // När den lokala filtreringen inte hittar något, fråga Nominatim efter en adress eller
+  // ett område i stället för att lämna användaren i "Ingen parkering matchar".
+  useEffect(() => {
+    const value = query.trim();
+    if (!searchFocused || !online || value.length < 3 || searchMatches.length > 0) return;
+    if (/^taxa\s*[1-5]$/.test(normalize(value))) return;
+    const timer = window.setTimeout(() => { void geocodeSearchLocations(value, true); }, 550);
+    return () => window.clearTimeout(timer);
+  }, [geocodeSearchLocations, online, query, searchFocused, searchMatches.length]);
+
   const handleSearch = async (event: FormEvent) => {
     event.preventDefault();
     const value = query.trim();
@@ -3046,64 +3172,7 @@ function App() {
       return;
     }
 
-    setSearching(true);
-    try {
-      const elapsed = Date.now() - lastGeocodeRef.current;
-      if (elapsed < 1100) await new Promise((resolve) => window.setTimeout(resolve, 1100 - elapsed));
-      lastGeocodeRef.current = Date.now();
-      const params = new URLSearchParams({
-        q: `${value}, Stockholm`,
-        format: "jsonv2",
-        limit: "5",
-        countrycodes: "se",
-        addressdetails: "1",
-        "accept-language": lang,
-        bounded: "1",
-        viewbox: "17.75,59.48,18.35,59.15",
-      });
-      const response = await fetch(`https://nominatim.openstreetmap.org/search?${params.toString()}`, {
-        headers: { Accept: "application/json" },
-      });
-      if (!response.ok) throw new Error("Sökningen misslyckades");
-      const result = (await response.json()) as Array<{
-        display_name: string;
-        lat: string;
-        lon: string;
-        type: string;
-        address?: {
-          postcode?: string;
-          city?: string;
-          town?: string;
-          village?: string;
-          municipality?: string;
-          city_district?: string;
-          suburb?: string;
-        };
-      }>;
-      const hasHouseNum = /^\s*.+\s+\d+\s*$/.test(value);
-      const seen = new Set<string>();
-      setSearchLocations(result.flatMap((item) => {
-        const raw = item.display_name.replace(/, Sverige$/, "");
-        const parts = raw.split(",").map((s) => s.trim());
-        const address = item.address;
-        const locality = (/^164\s?\d\d/.test(address?.postcode ?? "") ? "Kista" : undefined)
-          || address?.town || address?.village || address?.city
-          || address?.city_district || address?.suburb || address?.municipality
-          || parts.slice(1, 3).join(", ");
-        const name = hasHouseNum ? value + ", " + locality : raw;
-        const key = name.toLowerCase();
-        if (seen.has(key)) return [];
-        seen.add(key);
-        return [{ name, lat: Number(item.lat), lng: Number(item.lon), type: item.type }];
-      }));
-      if (result.length === 0) {
-        showNotice("Ingen adress hittades i Stockholm");
-      }
-    } catch {
-      showNotice("Adressökningen kunde inte nås just nu");
-    } finally {
-      setSearching(false);
-    }
+    await geocodeSearchLocations(value);
   };
 
   const chooseSearchLocation = async (location: SearchLocation) => {
@@ -3211,9 +3280,7 @@ function App() {
       },
       (error: unknown) => {
         setLocating(false);
-        showNotice(error instanceof Error && error.message === "geolocation-missing"
-          ? "Din webbläsare saknar stöd för GPS"
-          : "Kunde inte läsa din position. Kontrollera platsbehörigheten.");
+        showNotice(locationErrorMessage(error));
       },
     );
   };
@@ -3636,6 +3703,15 @@ function App() {
     return point?.street ? `Taxa ${parkedCarCandidateTariff} · ${point.street}` : `Taxa ${parkedCarCandidateTariff} enligt taxekartan`;
   }, [parkedCarCandidate.lat, parkedCarCandidate.lng, parkedCarCandidate.source, parkedCarCandidateTariff, selectedParking]);
 
+  // P-hus har ofta en fast avgift i stället för taxa 1–5. Den siffran ska följa med
+  // till bilkortet, annars står det "Taxa ej karterad" trots att priset syns i listan.
+  const parkedCarCandidatePriceLabel = useMemo(() => {
+    if (parkedCarCandidate.source === "parking" && selectedParking) {
+      return selectedParking.free ? "Gratis" : placeTariffLabel(selectedParking);
+    }
+    return parkedCarCandidateTariff !== null ? `Taxa ${parkedCarCandidateTariff}` : null;
+  }, [parkedCarCandidate.source, parkedCarCandidateTariff, selectedParking]);
+
   const saveParkedCar = () => {
     const savedAt = Date.now();
     const candidateWarning = findServiceWarningNear(
@@ -3652,6 +3728,7 @@ function App() {
       spot: parkedCarSpot.trim(),
       tariff: parkedCarCandidateTariff,
       tariffLabel: parkedCarCandidateLabel,
+      priceLabel: parkedCarCandidatePriceLabel,
       // Påminnelsevalet följer med mellan parkeringar – den som vill ha påminnelse vill ha det varje gång.
       reminder: parkedCar?.reminder ?? false,
       reminderLead: reminderLeadOf(parkedCar),
@@ -3931,6 +4008,9 @@ function App() {
             value={query}
             onFocus={() => setSearchFocused(true)}
             onChange={(event) => {
+              // Ett svar på den gamla söktermen får inte fylla listan igen.
+              geocodeRequestRef.current += 1;
+              setSearching(false);
               setQuery(event.target.value);
               setSearchLocations([]);
             }}
@@ -4305,7 +4385,7 @@ function App() {
             </div>
             <div className="place-facts">
               <div className="place-fact"><small>Pris</small><strong>{selectedParking.free ? "Gratis" : selectedParkingTariff ? getCurrentPrice(selectedParkingTariff).label : compactPriceText(selectedParking.priceText)}</strong></div>
-              <div className="place-fact"><small>Avstånd</small><strong>{formatDistance(distanceKm(focusPosition, [selectedParking.lat, selectedParking.lng]))}</strong></div>
+              <div className="place-fact"><small>Avstånd</small><strong>{formatDistance(selectedParkingDistance ?? distanceKm(focusPosition, [selectedParking.lat, selectedParking.lng]))}</strong></div>
               {selectedParking.spaces ? <div className="place-fact"><small>Platser</small><strong>{selectedParking.spaces}</strong></div> : null}
               {(selectedParking.disabledSpaces ?? 0) > 0 ? <div className="place-fact"><small>Handikapp</small><strong>{`${selectedParking.disabledSpaces} ${selectedParking.disabledSpaces !== 1 ? "platser" : "plats"}`}</strong></div> : null}
               {(selectedParking.mcSpaces ?? 0) > 0 ? <div className="place-fact"><small>MC</small><strong>{`${selectedParking.mcSpaces} ${selectedParking.mcSpaces !== 1 ? "platser" : "plats"}`}</strong></div> : null}
@@ -4654,12 +4734,12 @@ function App() {
               {parkedCar && !parkedCarEditing ? (
                 <>
                   <p className="saved-car-status"><Clock3 size={15} /> Sparad {new Date(parkedCar.savedAt).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" })}</p>
-                  <div className={`car-price-card ${parkedCarPrice ? (parkedCarPrice.amount === 0 ? "is-free" : "is-paid") : "is-unknown"}`}>
+                                      <div className={`car-price-card ${parkedCarPrice ? (parkedCarPrice.amount === 0 ? "is-free" : "is-paid") : parkedCar.priceLabel ? (parkedCar.priceLabel === "Gratis" ? "is-free" : "is-paid") : "is-unknown"}`}>
                     <span className="car-price-amount">
-                      {parkedCarPrice ? (parkedCarPrice.amount === 0 ? "Gratis just nu" : `${parkedCarPrice.amount} kr/tim just nu`) : "Taxa ej karterad här"}
+                      {parkedCarPrice ? (parkedCarPrice.amount === 0 ? "Gratis just nu" : `${parkedCarPrice.amount} kr/tim just nu`) : parkedCar.priceLabel ?? "Taxa ej karterad här"}
                     </span>
                     <span className="car-price-next">{parkedCarStatus}</span>
-                    {parkedCar.tariffLabel && <small>{parkedCar.tariffLabel}</small>}
+                    {parkedCar.tariffLabel ? <small>{parkedCar.tariffLabel}</small> : parkedCar.priceLabel ? <small>Pris sparat från platsen</small> : null}
                   </div>
                   {parkedCarServiceWarning ? (
                     <div className="service-day-card">

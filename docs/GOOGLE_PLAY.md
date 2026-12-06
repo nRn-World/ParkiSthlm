@@ -27,7 +27,8 @@ Console ligger i [google-play-text.md](google-play-text.md).
 | Systemknappen Tillbaka | `src/native.ts` | Stänger det översta lagret (samma ordning som Escape på webben). Är inget öppet minimeras appen i stället för att stängas |
 | Offline-karta | `src/tile-cache.ts` | Service workers finns inte i den inbyggda appen, så kartrutorna sparas i IndexedDB |
 | Butiksmaterial | `public/play-icon-512.png`, `public/play-feature-banner.png` | Framtagna av `node scripts/make-app-assets.mjs` i exakt de mått Google kräver |
-| Skärmbilder | `store/*.png` | Fem bilder tagna från den körda appen, 1 344 × 2 688 (2:1) |
+| Butiksbilder | `store/screenshots/*.png` | Fyra designade bilder med appens riktiga skärmar, 1 440 × 2 560 (9:16) |
+| Rå skärmbilder | `store/ny-0*.png` | Fyra orörda skärmdumpar, 1 344 × 2 688 (2:1), källa till butiksbilderna |
 | Historik och statistik | `index.html`, `src/main.tsx` | Ingen statistik och ingen service worker i den inbyggda appen |
 | Integritetspolicy och support | `public/privacy.html`, `public/support.html` | Krävs på både butikssidan och i appen – länken finns i appens "i"-ruta |
 | Molnbygge | `.github/workflows/android.yml` | Bygger signerad .aab på en GitHub-maskin, utan Android Studio |
@@ -125,9 +126,24 @@ datorn efteråt.
 4. **Butiksmaterial** – allt ligger färdigt i repot:
    - butiksikon: `public/play-icon-512.png` (512 × 512, 32-bitars PNG **med** alfakanal)
    - grafisk bild: `public/play-feature-banner.png` (1 024 × 500, 24-bitars PNG **utan** alfakanal)
-   - telefonbilder: `store/01-karta-och-lista.png`, `02-karta.png`, `03-parkeringsplats.png`,
-     `04-elbilsladdning.png`, `05-offline.png` (1 344 × 2 688, alltså exakt 2:1)
+   - telefonbilder: `store/screenshots/01-karta.png`, `02-lista.png`, `03-pris.png` och
+     `04-elbil.png` (1 440 × 2 560, alltså 9:16, PNG utan alfakanal). Det är de fyra bilderna
+     som ska laddas upp –
+     appskärmarna i dem är tagna från den körda appen och är inramade med mörk
+     bakgrund, badge, rubrik och telefonram. Originalbilderna utan inramning ligger kvar som
+     `store/ny-0*.png` (1 344 × 2 688) om du hellre vill använda dem.
+   - promovideo: `store/video/parkisthlm-google-play-1080p.mp4` (1920 × 1080, 16:9, 27 s,
+     H.264/AAC) med miniatyrbilden `store/video/parkisthlm-thumbnail.jpg`
    - texterna: [google-play-text.md](google-play-text.md)
+
+   **Videon laddas inte upp till Play Console.** Play tar bara emot en YouTube-länk:
+   ladda upp `store/video/parkisthlm-google-play-1080p.mp4` på YouTube (gärna som
+   *Offentlig*, inte åldersbegränsad – då fungerar den på butikssidan), välj
+   `parkisthlm-thumbnail.jpg` som miniatyr och klistra in videolänken under
+   **Butiksnärvaro → Butiksmaterial → Video**. Videon är 16:9, 27 sekunder och har
+   egenproducerad musik, så det finns inga licensfrågor. Vill du ändra något i den
+   ligger renderingsskripten i `.promo/` (se `record.mjs`, `assemble.mjs` och
+   `make-music.mjs`).
 
    Bilderna i `store/` är tagna direkt från appen som kördes på en Pixel 8 Pro-emulator
    (Android 15), inte renderade på nytt i efterhand. Google tillåter mellan 320 och 3 840

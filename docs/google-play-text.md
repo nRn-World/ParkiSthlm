@@ -118,7 +118,7 @@ och är inte gjord för barn, så du slipper Families Policy.
 | --- | --- | --- |
 | Butiksikon | 512×512 px, 32-bitars PNG med alfakanal, max 1 024 kB | [play-icon-512.png](../public/play-icon-512.png) (11 kB) |
 | Grafisk bild | 1 024×500 px, JPEG eller 24-bitars PNG utan alfakanal | [play-feature-banner.png](../public/play-feature-banner.png) |
-| Telefonbilder | Minst 2, fyra rekommenderas i 1080×1920 (JPEG eller PNG utan alfakanal) | Fem färdiga i [`store/`](../store): karta med lista, helskärmskarta, platskort, elbilsladdning, offline |
+| Telefonbilder | Minst 2, fyra rekommenderas i 1080×1920 (JPEG eller PNG utan alfakanal) | Fyra färdiga i [`store/screenshots/`](../store/screenshots): karta, lista, pris och P-skiva, elbilsladdning (1 440 × 2 560, 9:16, PNG utan alfakanal) |
 | Surfplattebilder | Fyra bilder, 1 080–7 680 px, 16:9 liggande eller 9:16 stående | Behövs bara för surfplattor i butiken – tas med fördel i en surfplatte-emulator |
 
 Den grafiska bilden är en enkel variant med appens ikon på mörk botten. Den går att byta ut
@@ -140,7 +140,7 @@ Skärmbilderna i `store/` är tagna från den körande appen på en Pixel 8 Pro-
 
 - [ ] Appnamn, kort och fullständig beskrivning ifyllda
 - [ ] Butiksikon och grafisk bild uppladdade
-- [x] Fem telefonbilder färdiga i `store/` (surfplattebilder kvar om appen ska visas på surfplattor)
+- [x] Fyra butiksbilder färdiga i `store/screenshots/` (surfplattebilder kvar om appen ska visas på surfplattor)
 - [ ] Integritetspolicy och support-URL ifyllda
 - [ ] Datasäkerhetsformuläret ifyllt enligt tabellen ovan
 - [ ] Innehållsdeklaration och målgrupp ifyllda

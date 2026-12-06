@@ -6,12 +6,15 @@
 import { tr } from "./i18n";
 import { Capacitor } from "@capacitor/core";
 
-export type NativePosition = {
-  lat: number;
-  lng: number;
-  accuracy: number;
-  heading: number | null;
-};
+export {
+  LocationError,
+  classifyLocationError,
+  getCurrentLocation,
+  locationErrorMessage,
+  watchLocation,
+  type LocationErrorReason,
+  type NativePosition,
+} from "./native-location";
 
 /** Sant när koden körs inuti den inbyggda appen (inte i en webbläsare). */
 export function isNativeApp(): boolean {
@@ -29,83 +32,6 @@ export function nativePlatform(): string {
   } catch {
     return "web";
   }
-}
-
-type PositionCallback = (position: NativePosition) => void;
-type ErrorCallback = (error?: unknown) => void;
-
-const GEO_OPTIONS = { enableHighAccuracy: true, timeout: 12_000, maximumAge: 10_000 };
-
-function toNativePosition(position: {
-  coords: { latitude: number; longitude: number; accuracy: number; heading: number | null };
-}): NativePosition {
-  return {
-    lat: position.coords.latitude,
-    lng: position.coords.longitude,
-    accuracy: position.coords.accuracy,
-    heading: Number.isFinite(position.coords.heading as number) ? position.coords.heading : null,
-  };
-}
-
-/** Hämtar en position. På webben används navigator.geolocation precis som förut. */
-export async function getCurrentLocation(): Promise<NativePosition> {
-  if (isNativeApp()) {
-    const { Geolocation } = await import("@capacitor/geolocation");
-    const position = await Geolocation.getCurrentPosition(GEO_OPTIONS);
-    return toNativePosition(position);
-  }
-  return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) {
-      reject(new Error("geolocation-missing"));
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (position) => resolve(toNativePosition(position)),
-      (error) => reject(error),
-      GEO_OPTIONS,
-    );
-  });
-}
-
-/**
- * Följer positionen löpande. Returnerar en funktion som stoppar spårningen.
- * På webben används navigator.geolocation.watchPosition precis som förut.
- */
-export function watchLocation(onPosition: PositionCallback, onError: ErrorCallback): () => void {
-  if (isNativeApp()) {
-    let watchId: string | null = null;
-    let stopped = false;
-    void import("@capacitor/geolocation").then(async ({ Geolocation }) => {
-      const id = await Geolocation.watchPosition({ ...GEO_OPTIONS, maximumAge: 5_000 }, (position, error) => {
-        if (stopped) return;
-        if (error || !position) {
-          onError(error);
-          return;
-        }
-        onPosition(toNativePosition(position));
-      });
-      if (stopped) {
-        void Geolocation.clearWatch({ id });
-        return;
-      }
-      watchId = id;
-    }).catch(onError);
-    return () => {
-      stopped = true;
-      if (watchId) void import("@capacitor/geolocation").then(({ Geolocation }) => Geolocation.clearWatch({ id: watchId! }));
-    };
-  }
-
-  if (!navigator.geolocation) {
-    onError(new Error("geolocation-missing"));
-    return () => undefined;
-  }
-  const watchId = navigator.geolocation.watchPosition(
-    (position) => onPosition(toNativePosition(position)),
-    onError,
-    { ...GEO_OPTIONS, maximumAge: 5_000 },
-  );
-  return () => navigator.geolocation.clearWatch(watchId);
 }
 
 /** Sant om aviseringar kan visas – utan att fråga användaren. */
@@ -290,6 +216,22 @@ export async function setNativeStatusBar(darkMode: boolean): Promise<void> {
   try {
     const { StatusBar, Style } = await import("@capacitor/status-bar");
     await StatusBar.setStyle({ style: darkMode ? Style.Dark : Style.Light });
+    // Android 15+ ritar appen bakom statusraden, och WebView:n kan inte läsa höjden
+    // med env(safe-area-inset-top) (den är 0). Pluginets mått skickas därför till CSS.
+    // info.overlays speglar konfigurationen, inte alltid om webviewn verkligen ligger
+    // bakom statusraden. Jämför därför med skärmens höjd: är webviewn redan inskjuten
+    // under statusraden ska ingen extra marginal läggas till (då blev panelen dubbelt
+    // förskjuten på vissa enheter).
+    const info = await StatusBar.getInfo();
+    // screen.height är redan i CSS-pixlar i WebView:n (inte fysiska pixlar).
+    const edgeToEdge = window.innerHeight >= window.screen.height - 1;
+    const inset = edgeToEdge ? Math.max(0, info.height) : 0;
+    document.documentElement.style.setProperty("--native-status-bar-height", `${inset}px`);
+    if (!edgeToEdge) {
+      // Statusraden ligger utanför webviewn. Ge den appens färg i stället för att
+      // lysa vit ovanför det mörka temat.
+      await StatusBar.setBackgroundColor({ color: darkMode ? "#0b1119" : "#ffffff" });
+    }
   } catch {
     // Statusraden har en vettig standard om anropet inte stöds.
   }

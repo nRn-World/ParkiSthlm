@@ -1,6 +1,13 @@
 @import "tailwindcss";
 
 :root {
+  /* Statusradens höjd i den inbyggda appen sätts av native.ts (Android 15 ritar
+     appen bakom statusraden). På webben/iOS räcker env(safe-area-inset-top). */
+  --native-status-bar-height: 0px;
+  --app-top-inset: max(env(safe-area-inset-top, 0px), var(--native-status-bar-height, 0px));
+  /* Systemets textskala i WebView, mätt i App.tsx. Används för att hålla
+     menyradens hjälpetiketter kompakta även vid stora textstorlekar. */
+  --app-text-scale: 1;
   font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color: #172536;
   background: #dfe7e5;
@@ -716,10 +723,15 @@ a:focus-visible {
   align-items: center;
   gap: 6px;
   margin-top: 6px;
+  /* Vid stora systemtextstorlekar får etiketten (t.ex. Charging spot) hamna på
+     nästa rad i stället för att priset krymps till "9..". */
+  flex-wrap: wrap;
+  row-gap: 4px;
 }
 
 .result-copy b {
   min-width: 0;
+  flex: 0 0 auto;
   overflow: hidden;
   color: #22599f;
   font-size: 9.5px;
@@ -2689,12 +2701,14 @@ a:focus-visible {
 
 @media (max-width: 860px) {
   .map-panel {
-    top: 10px;
+    /* Panelen ska alltid börja under statusraden – även när texten är stor och
+       WebView:n ligger bakom statusraden (Android 15). */
+    top: calc(10px + var(--app-top-inset, 0px));
     right: 10px;
     bottom: auto;
     left: 10px;
     width: auto;
-    max-height: calc(100dvh - 112px - env(safe-area-inset-bottom, 0px));
+    max-height: calc(100dvh - 112px - var(--app-top-inset, 0px) - env(safe-area-inset-bottom, 0px));
     border-radius: 18px;
   }
 
@@ -2711,7 +2725,7 @@ a:focus-visible {
     z-index: 905;
     top: 10px;
     /* Under statusraden/urtaget så att pilen alltid går att trycka på. */
-    top: calc(env(safe-area-inset-top, 0px) + 6px);
+    top: calc(var(--app-top-inset, 0px) + 6px);
     left: 50%;
     display: inline-flex;
     height: 40px;
@@ -2853,6 +2867,12 @@ a:focus-visible {
     text-align: center;
     text-overflow: ellipsis;
     white-space: nowrap;
+    /* WebView multiplicerar fontstorleken med systemets textskala (och har en
+       lägsta textstorlek), så etiketten kan inte krympas via font-size. Skala i
+       stället ned hela etiketten och kompensera bredden så att menyn behåller
+       sin kompakta form även vid 200 %. */
+    width: calc(100% * var(--app-text-scale, 1));
+    zoom: calc(1 / var(--app-text-scale, 1));
     font-size: 8px;
     font-weight: 780;
     line-height: 1.1;
@@ -2918,7 +2938,7 @@ a:focus-visible {
     left: max(10px, env(safe-area-inset-left, 0px));
     width: auto;
     max-width: none;
-    max-height: calc(100dvh - 114px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    max-height: calc(100dvh - 114px - var(--app-top-inset, 0px) - env(safe-area-inset-bottom, 0px));
     padding: 16px;
     border-radius: 18px;
     transform: none;
@@ -3063,7 +3083,7 @@ a:focus-visible {
   }
 
   .info-modal {
-    max-height: calc(100dvh - 24px);
+    max-height: calc(100dvh - 24px - var(--app-top-inset, 0px));
     overflow-y: auto;
     padding: 22px;
     border-radius: 19px;
@@ -4155,7 +4175,7 @@ a:focus-visible {
 
   .feature-modal {
     width: 100%;
-    max-height: calc(100dvh - 20px);
+    max-height: calc(100dvh - 20px - var(--app-top-inset, 0px));
     border-radius: 22px;
   }
 }
