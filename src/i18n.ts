@@ -13,7 +13,12 @@ function detectLang(): Lang {
   } catch {
     // localStorage kan saknas i privata fönster.
   }
-  // Engelska är standard; svenska väljs i appen.
+  // Välj svenska automatiskt om enheten har svenskt språk, annars engelska.
+  try {
+    if ((navigator.language || "").toLowerCase().startsWith("sv")) return "sv";
+  } catch {
+    // Fallback till engelska om navigator saknas.
+  }
   return "en";
 }
 
@@ -77,7 +82,6 @@ const PATTERNS: Pattern[] = [
   [/^Max (.+)$/, (m) => `Max ${m[1]}`],
   [/^Maxtid (.+) enligt skyltning · lägg till påminnelse$/, (m) => `Max time ${m[1]} according to signs · add a reminder`],
   [/^(\d+) platser$/, (m) => `${m[1]} spots`],
-  [/^(\d+) plats$/, (m) => `${m[1]} spot`],
   [/^(\d+) plats$/, (m) => `${m[1]} spot`],
   [/^(.+) kvar$/, (m) => `${m[1]} left`],
   [/^(\d{1,2}:\d{2}) om (.+)$/, (m) => `${m[1]} in ${m[2]}`],

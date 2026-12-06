@@ -13,6 +13,7 @@
     "build:native": "vite build --mode native",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "test": "node scripts/test-tariff-pricing.mjs",
     "assets:app": "node scripts/make-app-assets.mjs",
     "assets:native": "node scripts/native-assets.mjs",
     "ios:sync": "npm run assets:native && npm run build:native && cap sync ios",

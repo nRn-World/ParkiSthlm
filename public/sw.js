@@ -1,5 +1,5 @@
-// v8: nytt appnamn i manifestet (short_name), så gamla appskal måste hämtas om.
-const APP_CACHE = "park-stockholm-app-v8";
+// v9: robust offline-fallback i fetch-hanteraren + uppdaterat appskal.
+const APP_CACHE = "park-stockholm-app-v9";
 const MAP_CACHE = "park-stockholm-map-v7";
 const APP_SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png"];
 
@@ -86,10 +86,12 @@ self.addEventListener("fetch", (event) => {
   }
 
   event.respondWith(caches.match(request).then((cached) => {
-    const update = fetch(request).then((response) => {
-      if (response.ok) void caches.open(APP_CACHE).then((cache) => cache.put(request, response.clone()));
-      return response;
-    });
+    const update = fetch(request)
+      .then((response) => {
+        if (response.ok) void caches.open(APP_CACHE).then((cache) => cache.put(request, response.clone()));
+        return response;
+      })
+      .catch(() => cached || new Response("", { status: 504 }));
     return cached || update;
   }));
 });

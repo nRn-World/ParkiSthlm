@@ -8,6 +8,7 @@ import { trackEvent } from "./analytics";
 import wazeLogo from "./assets/waze-logo.webp";
 import { downloadTiles, nativeTileRequestTransform } from "./tile-cache";
 import {
+  cancelScheduledNotification,
   getCurrentLocation,
   initNativeShell,
   isNativeApp,
@@ -16,10 +17,19 @@ import {
   openNavigation,
   registerAndroidBackButton,
   requestNotificationPermission,
+  scheduleNotificationAt,
   setNativeStatusBar,
   showNotification,
   watchLocation,
 } from "./native";
+import {
+  MAX_FEE_CALCULATION_DAYS,
+  type TariffFeeCalculation,
+  calculateTariffFee,
+  isTariffId,
+  nextFreeBoundary,
+  nextPriceChange,
+} from "./tariff-pricing";
 import {
   DRIVING_PITCH,
   OSM_RASTER_STYLE,
@@ -334,8 +344,7 @@ type ServiceScheduleRule = {
 };
 type ServiceOccurrence = { start: Date; end: Date };
 type ResidentPermitInfo = { monthly: number | null; daily: number | null; unavailable: boolean; tariff: TariffId | null };
-type TariffFeeSegment = { start: Date; end: Date; amount: number };
-type TariffFeeCalculation = { total: number; segments: TariffFeeSegment[]; capped: boolean };
+
 type ParkingPaymentProvider = { id: string; label: string; url: string; note: string };
 type EvOperator = { id: string; label: string; ios: string; android: string; site: string };
 
@@ -347,7 +356,7 @@ const SERVICE_MONTHS: Record<string, number> = {
 const SERVICE_SCHEDULE_CACHE = new Map<string, ServiceScheduleRule | null>();
 const SERVICE_TONIGHT_HOURS = 24;
 const SERVICE_WARNING_HOURS = 48;
-const MAX_FEE_CALCULATION_DAYS = 31;
+
 
 // Stockholm Parkering visar betalningsappar per anläggning. Appen länkar därför till
 // de officiella betalningsguiderna i stället för att gissa djupplänkar eller zonkoder.
@@ -607,29 +616,7 @@ function formatFeeAmount(total: number) {
   })} kr`;
 }
 
-function calculateTariffFee(tariff: TariffId, start: Date, end: Date): TariffFeeCalculation | null {
-  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end.getTime() <= start.getTime()) return null;
-  const maxMs = MAX_FEE_CALCULATION_DAYS * 24 * 60 * 60 * 1000;
-  const capped = end.getTime() - start.getTime() > maxMs;
-  const cappedEnd = new Date(capped ? start.getTime() + maxMs : end.getTime());
-  const stepMs = 5 * 60 * 1000;
-  const segments: TariffFeeSegment[] = [];
-  let total = 0;
-  let cursor = new Date(start.getTime());
-  while (cursor.getTime() < cappedEnd.getTime()) {
-    const next = new Date(Math.min(cursor.getTime() + stepMs, cappedEnd.getTime()));
-    const amount = getCurrentPrice(tariff, cursor).amount;
-    total += (amount * (next.getTime() - cursor.getTime())) / (60 * 60 * 1000);
-    const last = segments[segments.length - 1];
-    if (last && last.amount === amount && last.end.getTime() === cursor.getTime()) {
-      last.end = next;
-    } else {
-      segments.push({ start: new Date(cursor.getTime()), end: next, amount });
-    }
-    cursor = next;
-  }
-  return { total, segments, capped };
-}
+
 
 function toLocalDateTimeInput(date: Date) {
   const pad = (value: number) => String(value).padStart(2, "0");
@@ -679,9 +666,7 @@ function evOperatorForName(name: string): EvOperator | null {
   return null;
 }
 
-function isTariffId(value: unknown): value is TariffId {
-  return value === 1 || value === 2 || value === 3 || value === 4 || value === 5;
-}
+
 
 function placeColor(place: ParkingPlace) {
   if ((place.evSpaces ?? 0) > 0) return "#7c3aed";
@@ -754,38 +739,7 @@ function formatDuration(ms: number) {
   return `${hours} tim ${minutes} min`;
 }
 
-// Nästa gång priset för en taxa ändras. Skiftena ligger på hela klockslag (07:00, 19:00 …),
-// så stegen läggs på absoluta 5-minutersgränser och träffar därför skiftena exakt – annars
-// skulle nedräkningen kunna peka några minuter fel.
-function nextPriceChange(tariff: TariffId, from: Date) {
-  if (tariff === 1) return null;
-  const stepMs = 5 * 60 * 1000;
-  const startAmount = getCurrentPrice(tariff, from).amount;
-  const end = from.getTime() + 72 * 60 * 60 * 1000;
-  for (let time = Math.floor(from.getTime() / stepMs) * stepMs + stepMs; time <= end; time += stepMs) {
-    const moment = new Date(time);
-    const amount = getCurrentPrice(tariff, moment).amount;
-    if (amount !== startAmount) return { at: moment, amount };
-  }
-  return null;
-}
 
-// Nästa gång avgiftsläget skiftar mellan gratis och avgift. Det är de skiftena som
-// betyder något för en parkerad bil – att priset går från 20 till 31 kr/tim är ingen
-// anledning att flytta den. Söker åtta dagar framåt så att helgdygn hinns med.
-function nextFreeBoundary(tariff: TariffId, from: Date): { at: Date; amount: number; freeBefore: boolean } | null {
-  const stepMs = 5 * 60 * 1000;
-  const end = from.getTime() + 8 * 24 * 60 * 60 * 1000;
-  let previous = getCurrentPrice(tariff, from).amount;
-  for (let time = Math.floor(from.getTime() / stepMs) * stepMs + stepMs; time <= end; time += stepMs) {
-    const moment = new Date(time);
-    const amount = getCurrentPrice(tariff, moment).amount;
-    if (amount === previous) continue;
-    if (amount === 0 || previous === 0) return { at: moment, amount, freeBefore: previous === 0 };
-    previous = amount;
-  }
-  return null;
-}
 
 // Gratis just nu = uttryckligen avgiftsfri, eller en taxa som kostar 0 kr vid den här tiden.
 function isFreeNow(place: ParkingPlace, priceByTariff: Map<TariffId, number>) {
@@ -3267,6 +3221,47 @@ function App() {
     }
   }, []);
 
+  // Schemalägg framtida bakgrundsnotis i native-appen så påminnelsen ringer även när appen är stängd.
+  useEffect(() => {
+    if (!parkedCar?.reminder || !parkedCarTariff) {
+      void cancelScheduledNotification("parksthlm-parked-car");
+      return;
+    }
+    const lead = reminderLeadOf(parkedCar);
+    const boundary = nextFreeBoundary(parkedCarTariff, new Date());
+    if (!boundary) {
+      void cancelScheduledNotification("parksthlm-parked-car");
+      return;
+    }
+    const triggerAt = boundary.at.getTime() - lead * 60_000;
+    const message = boundary.amount === 0
+      ? `Gratis parkering från ${formatClock(boundary.at)}.`
+      : `Avgiften börjar ${formatClock(boundary.at)} med ${boundary.amount} kr/tim – flytta bilen eller betala.`;
+    void scheduleNotificationAt("Din parkerade bil", message, "parksthlm-parked-car", triggerAt);
+  }, [parkedCar, parkedCarTariff]);
+
+  // Schemalägg framtida bakgrundsnotis för P-skivan (10 min varning + när tiden går ut).
+  useEffect(() => {
+    if (!discTimer) {
+      void cancelScheduledNotification("parksthlm-disc-warn");
+      void cancelScheduledNotification("parksthlm-disc");
+      return;
+    }
+    const warnAt = discTimer.endsAt - DISC_WARN_MINUTES * 60_000;
+    void scheduleNotificationAt(
+      "Din parkerade bil",
+      `${DISC_WARN_MINUTES} min kvar på P-skivan (${discTimer.placeName}).`,
+      "parksthlm-disc-warn",
+      warnAt,
+    );
+    void scheduleNotificationAt(
+      "Din parkerade bil",
+      `P-skivan har gått ut (${discTimer.placeName}). Flytta bilen.`,
+      "parksthlm-disc",
+      discTimer.endsAt,
+    );
+  }, [discTimer]);
+
   const locateUser = () => {
     setLocating(true);
     void getCurrentLocation().then(
@@ -3276,7 +3271,10 @@ function App() {
         setClickedPosition(null);
         setLocating(false);
         mapRef.current?.flyTo({ center: toLngLat(next), zoom: 16, duration: 1200 });
-        showNotice("GPS-position hittad");
+        showNotice("GPS-position hittad", {
+          label: "Parkera här",
+          run: () => quickParkAtPosition(next),
+        });
       },
       (error: unknown) => {
         setLocating(false);
@@ -3711,6 +3709,40 @@ function App() {
     }
     return parkedCarCandidateTariff !== null ? `Taxa ${parkedCarCandidateTariff}` : null;
   }, [parkedCarCandidate.source, parkedCarCandidateTariff, selectedParking]);
+
+  const quickParkAtPosition = (position: LatLng) => {
+    const savedAt = Date.now();
+    const point = tariffAtPosition(position);
+    const tariff = point?.tariff ?? null;
+    const tariffLabel = tariff !== null
+      ? (point?.street ? `Taxa ${tariff} · ${point.street}` : `Taxa ${tariff} enligt taxekartan`)
+      : null;
+    const priceLabel = tariff !== null ? `Taxa ${tariff}` : null;
+    const warning = findServiceWarningNear(displayParking, position[0], position[1], new Date(savedAt), SERVICE_WARNING_HOURS);
+    setParkedCar({
+      lat: position[0],
+      lng: position[1],
+      address: point?.street || "Din GPS-position",
+      source: "gps",
+      savedAt,
+      note: "",
+      spot: "",
+      tariff,
+      tariffLabel,
+      priceLabel,
+      reminder: parkedCar?.reminder ?? false,
+      reminderLead: reminderLeadOf(parkedCar),
+      reg: vehicleReg || null,
+    });
+    setParkedCarEditing(false);
+    trackEvent("Bilens plats sparad", { kalla: "gps-quick" });
+    const savedMessage = tariff
+      ? `Bilens plats sparades · ${getCurrentPrice(tariff).label}`
+      : "Bilens plats sparades";
+    showNotice(warning
+      ? `${savedMessage} · Servicetid ${formatServiceOccurrence(warning.occurrence, new Date(savedAt))}: ${warning.place.address}`
+      : savedMessage);
+  };
 
   const saveParkedCar = () => {
     const savedAt = Date.now();

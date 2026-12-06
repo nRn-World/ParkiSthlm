@@ -119,6 +119,47 @@ function notificationId(tag: string) {
 }
 
 /**
+ * Schemalägger en framtida systemnotis i den inbyggda appen (fungerar även när appen
+ * är stängd eller skärmen låst). På webben gör funktionen ingenting.
+ */
+export async function scheduleNotificationAt(
+  rawTitle: string,
+  rawBody: string,
+  tag: string,
+  atMs: number,
+): Promise<void> {
+  if (!isNativeApp() || !Number.isFinite(atMs) || atMs <= Date.now() + 2_000) return;
+  const title = tr(rawTitle);
+  const body = tr(rawBody);
+  try {
+    const { LocalNotifications } = await import("@capacitor/local-notifications");
+    const status = await LocalNotifications.checkPermissions();
+    if (status.display !== "granted") return;
+    await LocalNotifications.schedule({
+      notifications: [{
+        id: notificationId(tag),
+        title,
+        body,
+        schedule: { at: new Date(atMs) },
+      }],
+    });
+  } catch {
+    // Aviseringar är ett tillägg – appens egen timer fungerar ändå när appen är öppen.
+  }
+}
+
+/** Avbokar en tidigare schemalagd systemnotis i den inbyggda appen. */
+export async function cancelScheduledNotification(tag: string): Promise<void> {
+  if (!isNativeApp()) return;
+  try {
+    const { LocalNotifications } = await import("@capacitor/local-notifications");
+    await LocalNotifications.cancel({ notifications: [{ id: notificationId(tag) }] });
+  } catch {
+    // Ignorera om notisen redan triggats eller saknas.
+  }
+}
+
+/**
  * Öppnar en extern länk (Google Maps, Apple Maps, Waze …). I den inbyggda appen
  * lämnar länken appen och öppnas i systemets webbläsare i stället för att kapa
  * appens eget fönster.
