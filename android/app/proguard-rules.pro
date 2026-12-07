@@ -1,18 +1,20 @@
-# ProGuard / R8 rules for ParkiSthlm release builds
+# Targeted R8 rules for ParkiSthlm release builds (allows full R8 shrinking/optimization)
 
-# Keep Capacitor core, plugins, and annotations (reflection-invoked methods & callbacks)
--keep class com.getcapacitor.** { *; }
--keep class com.capacitorjs.** { *; }
--keep @com.getcapacitor.annotation.CapacitorPlugin class * { *; }
+# Keep Capacitor plugins and reflection-invoked methods
+-keep @com.getcapacitor.annotation.CapacitorPlugin class * {
+    public <init>();
+}
+-keep class * extends com.getcapacitor.Plugin {
+    public <init>();
+}
+-keepclassmembers class * {
+    @com.getcapacitor.PluginMethod <methods>;
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keep class com.getcapacitor.BridgeActivity { *; }
 
-# Keep Ionic Geolocation library used by @capacitor/geolocation v8
--keep class io.ionic.libs.iongeolocationlib.** { *; }
-
-# Keep Google Play Services Location and Play Core In-App Updates
--keep class com.google.android.gms.location.** { *; }
--keep class com.google.android.play.core.** { *; }
--dontwarn com.google.android.play.core.**
-
-# Keep Kotlin reflection/metadata and coroutines used by Capacitor plugins
+# Keep Kotlin metadata needed by Capacitor/Ionic Kotlin plugins
 -keep class kotlin.Metadata { *; }
--keep class kotlinx.coroutines.** { *; }
+
+# Suppress optional Play Core warnings without blocking shrinking
+-dontwarn com.google.android.play.core.**

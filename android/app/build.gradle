@@ -20,8 +20,8 @@ def hasReleaseSigning = [releaseStoreFile, releaseStorePassword, releaseKeyAlias
 
 // Versionsnumret kan sättas av molnbygget; standardvärdet är det som ligger i repot.
 // Google Play kräver ett högre versionCode för varje uppladdning.
-def buildVersionCode = (System.getenv("PARKERA_VERSION_CODE") ?: "33") as Integer
-def buildVersionName = (System.getenv("PARKERA_VERSION_NAME") ?: "1.1.7")
+def buildVersionCode = (System.getenv("PARKERA_VERSION_CODE") ?: "34") as Integer
+def buildVersionName = (System.getenv("PARKERA_VERSION_NAME") ?: "1.1.8")
 
 android {
     namespace = "one.nrnworld.parkisthlm"
@@ -52,6 +52,7 @@ android {
     buildTypes {
         release {
             minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             if (hasReleaseSigning) {
                 signingConfig signingConfigs.release
