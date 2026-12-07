@@ -6,3 +6,4 @@
 
 - 2026-12-07: Optimerade R8 (`shrinkResources true` + snävare ProGuard-regler i `android/app/build.gradle` och `proguard-rules.pro`); verifierat grönt med `assembleRelease`. Nästa: bygg ny `.aab` (höj `versionCode` till 34) och ladda upp till Google Play.
 - 2026-12-07: Byggde signerad AAB för `1.1.8 (34)` och skickade in till Produktion i Google Play Console (status: Ändringarna granskas, Hanterad publicering aktiv).
+- 2026-12-07: Byggde och emulator-verifierade release-bygge `1.1.9 (35)` (signerad `.aab` redo för uppladdning i Play Console + push till GitHub).

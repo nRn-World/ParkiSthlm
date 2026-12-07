@@ -32,15 +32,15 @@ type ErrorCallback = (error?: unknown) => void;
 
 const HIGH_ACCURACY_OPTIONS: PositionOptions = {
   enableHighAccuracy: true,
-  timeout: 15_000,
+  timeout: 10_000,
   maximumAge: 15_000,
   enableLocationFallback: true,
 };
 
 const BALANCED_OPTIONS: PositionOptions = {
   enableHighAccuracy: false,
-  timeout: 15_000,
-  maximumAge: 60_000,
+  timeout: 10_000,
+  maximumAge: 300_000,
   enableLocationFallback: true,
 };
 
@@ -142,24 +142,105 @@ function isFatalLocationError(err: LocationError): boolean {
   return err.reason === "permission-denied" || err.reason === "location-disabled";
 }
 
-/** Hämtar en position med automatisk fallback till balanserad plats om hög precision tar för lång tid. */
+function getOneShotNativeWatch(hasFine: boolean): Promise<NativePosition> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let watchId: string | null = null;
+    const cleanup = () => {
+      if (watchId) {
+        const id = watchId;
+        watchId = null;
+        void import("@capacitor/geolocation").then(({ Geolocation }) => Geolocation.clearWatch({ id }));
+      }
+    };
+    const timer = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new LocationError("timeout"));
+    }, 10_000);
+
+    void import("@capacitor/geolocation")
+      .then(({ Geolocation }) =>
+        Geolocation.watchPosition(
+          { enableHighAccuracy: hasFine, timeout: 10_000, maximumAge: 300_000, enableLocationFallback: true },
+          (pos, err) => {
+            if (settled) return;
+            if (pos) {
+              settled = true;
+              window.clearTimeout(timer);
+              cleanup();
+              resolve(toNativePosition(pos));
+            } else if (err) {
+              const classified = classifyLocationError(err);
+              if (isFatalLocationError(classified)) {
+                settled = true;
+                window.clearTimeout(timer);
+                cleanup();
+                reject(classified);
+              }
+            }
+          },
+        ),
+      )
+      .then((id) => {
+        watchId = id;
+        if (settled) cleanup();
+      })
+      .catch((err) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        reject(classifyLocationError(err));
+      });
+  });
+}
+
+/** Hämtar en position med flera automatiska fallbacks (hög precision -> balanserad -> engångs-watch -> WebView). */
 export async function getCurrentLocation(): Promise<NativePosition> {
   if (isNativePlatform()) {
     const { Geolocation } = await import("@capacitor/geolocation");
     const { hasFine } = await ensureNativePermission();
+    let lastError: unknown;
+
     if (hasFine) {
       try {
         return toNativePosition(await Geolocation.getCurrentPosition(HIGH_ACCURACY_OPTIONS));
       } catch (error) {
+        lastError = error;
+        console.warn("[ParkiSthlm:Location] High-accuracy getCurrentPosition failed:", error);
         const classified = classifyLocationError(error);
         if (isFatalLocationError(classified)) throw classified;
       }
     }
+
     try {
       return toNativePosition(await Geolocation.getCurrentPosition(BALANCED_OPTIONS));
     } catch (error) {
-      throw classifyLocationError(error);
+      lastError = error;
+      console.warn("[ParkiSthlm:Location] Balanced getCurrentPosition failed:", error);
+      const classified = classifyLocationError(error);
+      if (isFatalLocationError(classified)) throw classified;
     }
+
+    try {
+      return await getOneShotNativeWatch(hasFine);
+    } catch (error) {
+      lastError = error;
+      console.warn("[ParkiSthlm:Location] One-shot watchPosition fallback failed:", error);
+      const classified = classifyLocationError(error);
+      if (isFatalLocationError(classified)) throw classified;
+    }
+
+    if (navigator.geolocation) {
+      try {
+        return await getBrowserPosition(BALANCED_OPTIONS);
+      } catch (error) {
+        console.warn("[ParkiSthlm:Location] WebView geolocation fallback failed:", error);
+      }
+    }
+
+    throw classifyLocationError(lastError);
   }
 
   if (!navigator.geolocation) throw new LocationError("geolocation-missing");
