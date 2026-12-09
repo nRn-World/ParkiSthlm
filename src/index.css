@@ -1774,12 +1774,110 @@ a:focus-visible {
   cursor: pointer;
 }
 
-.payment-card span {
+.payment-card > span {
   display: block;
   margin-top: 7px;
   color: #5b718b;
-  font-size: 8.5px;
+  font-size: 9.5px;
   line-height: 1.45;
+}
+
+.payment-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin-top: 8px;
+}
+
+.payment-grid.is-single {
+  grid-template-columns: 1fr;
+}
+
+.payment-app-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 46px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1.5px solid #c9dcfa;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.payment-app-btn.is-installed {
+  border-color: #0f62fe;
+  background: #0f62fe;
+  color: #ffffff;
+}
+
+.payment-app-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.payment-app-name {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.payment-app-sub {
+  display: block;
+  font-size: 10px;
+  font-weight: 500;
+  opacity: 0.72;
+  line-height: 1.2;
+  margin-top: 1px;
+}
+
+.payment-unsupported-toggle {
+  margin-top: 9px;
+  background: transparent;
+  border: none;
+  padding: 3px 0;
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.payment-unsupported-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.payment-unsupported-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 1px dashed #cbd5e1;
+  background: rgba(241, 245, 249, 0.8);
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.82;
+}
+
+.payment-unsupported-item img {
+  filter: grayscale(85%);
+  opacity: 0.65;
 }
 
 .place-ev-operator {
@@ -3599,7 +3697,29 @@ a:focus-visible {
   color: #93c5fd;
 }
 
-.dark .payment-card span {
+.dark .payment-card > span {
+  color: #94a3b8;
+}
+
+.dark .payment-app-btn {
+  background: #0f172a;
+  border-color: #3b557a;
+  color: #f8fafc;
+}
+
+.dark .payment-app-btn.is-installed {
+  background: #2563eb;
+  border-color: #3b82f6;
+  color: #ffffff;
+}
+
+.dark .payment-unsupported-toggle {
+  color: #94a3b8;
+}
+
+.dark .payment-unsupported-item {
+  border-color: #334155;
+  background: rgba(15, 23, 42, 0.55);
   color: #94a3b8;
 }
 

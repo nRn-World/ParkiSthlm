@@ -115,6 +115,8 @@ import {
 } from "./data";
 import { LOCALE, lang, setLang } from "./i18n";
 import { IntroVideo } from "./IntroVideo";
+import { PaymentCard } from "./PaymentCard";
+import { STOCKHOLM_HUBS } from "./stockholm-hubs";
 
 type Category = "all" | "free" | "garage" | "street" | "disabled" | "ev" | "mc" | "resident" | TariffId;
 type NavigationStep = { instruction: string; distance: number; location: LatLng };
@@ -172,13 +174,12 @@ type BeforeInstallPromptEvent = Event & {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 };
 
-// Publika Overpass-instanser. private.coffee är snabbast och mest stabil just nu,
-// följt av overpass-api.de. Varje försök har en tidsgräns så att en långsam instans
-// inte kan låsa gränssnittet.
+// Publika Overpass-instanser. openstreetmap.fr är mest stabil just nu,
+// följt av private.coffee och overpass-api.de. Varje försök har en tidsgräns.
 const OVERPASS_ENDPOINTS = [
+  "https://overpass.openstreetmap.fr/api/interpreter",
   "https://overpass.private.coffee/api/interpreter",
   "https://overpass-api.de/api/interpreter",
-  "https://overpass.openstreetmap.fr/api/interpreter",
 ];
 const OVERPASS_TIMEOUT_MS = 15_000;
 const MAX_AREA_RADIUS_KM = 5;
@@ -345,7 +346,6 @@ type ServiceScheduleRule = {
 type ServiceOccurrence = { start: Date; end: Date };
 type ResidentPermitInfo = { monthly: number | null; daily: number | null; unavailable: boolean; tariff: TariffId | null };
 
-type ParkingPaymentProvider = { id: string; label: string; url: string; note: string };
 type EvOperator = { id: string; label: string; ios: string; android: string; site: string };
 
 const SERVICE_WEEKDAYS = ["sondag", "mandag", "tisdag", "onsdag", "torsdag", "fredag", "lordag"];
@@ -358,24 +358,6 @@ const SERVICE_TONIGHT_HOURS = 24;
 const SERVICE_WARNING_HOURS = 48;
 
 
-// Stockholm Parkering visar betalningsappar per anläggning. Appen länkar därför till
-// de officiella betalningsguiderna i stället för att gissa djupplänkar eller zonkoder.
-const PARKING_PAYMENT_PROVIDERS: ParkingPaymentProvider[] = [
-  { id: "easypark", label: "EasyPark", url: "https://www.easypark.com/sv-se/sa-fungerar-det", note: "Välj område i appen eller ange områdeskoden från skylten." },
-  { id: "parkster", label: "Parkster", url: "https://www.parkster.com/se/sv/sa-fungerar-det/", note: "Välj parkeringszon och sluttid i appen. Express kan fungera utan konto." },
-  { id: "stockholm-parkering", label: "Stockholm Parkering", url: "https://www.stockholmparkering.se/parkeringar/betala-parkering/", note: "Se vilka appar och SMS-betalningar som gäller för anläggningen." },
-];
-const PARKING_PAYMENT_APP_URLS: Record<string, { ios: string; android: string }> = {
-  easypark: {
-    ios: "https://apps.apple.com/se/app/easypark-din-parkeringsapp/id449594317",
-    android: "https://play.google.com/store/apps/details?id=net.easypark.android",
-  },
-  parkster: {
-    ios: "https://apps.apple.com/se/app/parkster-smidig-parkering/id533140250",
-    android: "https://play.google.com/store/apps/details?id=se.parkster.client.android&hl=sv",
-  },
-
-};
 
 // Operatörslänkarna identifierades mot officiella appbutiker och operatörssidor.
 // De visas bara när platsens eget namn gör operatören trolig.
@@ -994,8 +976,23 @@ function parseOsmParking(payload: unknown): ParkingPlace[] {
         ? "street"
         : "surface";
     const free = tags.fee === "no";
-    const name = isDisabledSpace ? "Parkering för rörelsehindrade" : isMotorcycleSpace ? "MC-parkering" : isChargingStation ? (tags.name || tags.operator || "Laddstation") : tags.name || tags.operator || (kind === "garage" ? "Parkeringsgarage" : "Parkering");
     const streetAddress = [tags["addr:street"], tags["addr:housenumber"]].filter(Boolean).join(" ");
+    const name = isDisabledSpace
+      ? "Parkering för rörelsehindrade"
+      : isMotorcycleSpace
+        ? "MC-parkering"
+        : isChargingStation
+          ? (tags.name || tags.operator || "Laddstation")
+          : tags.name || tags.operator || (streetAddress ? `Parkering ${streetAddress}` : (kind === "garage" ? "Parkeringsgarage" : "Parkering"));
+    const paymentTags: string[] = [];
+    if (tags["payment:easypark"] === "yes") paymentTags.push("easypark");
+    if (tags["payment:parkster"] === "yes") paymentTags.push("parkster");
+    if (tags["payment:epark"] === "yes") paymentTags.push("epark");
+    if (tags["payment:mobill"] === "yes") paymentTags.push("mobill");
+    const appTag = (tags["payment:app"] ?? "").toLowerCase();
+    for (const candidate of ["easypark", "parkster", "epark", "mobill", "aimo", "apcoa"]) {
+      if (appTag.includes(candidate) && !paymentTags.includes(candidate)) paymentTags.push(candidate);
+    }
     const disabledSpacesVal = (() => {
       if (isDisabledSpace) return 1;
       const capDisabled = Number(tags["capacity:disabled"]);
@@ -1043,6 +1040,8 @@ function parseOsmParking(payload: unknown): ParkingPlace[] {
       mcSpaces: mcSpacesVal,
       evSpaces: evSpacesVal,
       evConnections: evConnectionsVal,
+      operator: tags.operator || tags.brand || undefined,
+      paymentTags: paymentTags.length > 0 ? paymentTags : undefined,
       source: "osm",
     }];
   });
@@ -1119,6 +1118,9 @@ function parseApiParking(payload: unknown): ParkingPlace[] {
         disabledSpaces: facility.features?.totalDisabledSpaces || undefined,
         mcSpaces: facility.features?.totalMcVisitorSpaces || undefined,
         evSpaces: evSpaces || undefined,
+        operator: "Stockholm Parkering",
+        facilityNumber: facility.facilityNumber || undefined,
+        facilityUrl: facility.url ? `https://www.stockholmparkering.se${facility.url}` : undefined,
         source: "api",
       }];
     });
@@ -1506,7 +1508,9 @@ async function fetchOverpass(query: string) {
         signal: controller.signal,
       });
       if (!response.ok) throw new Error(`Overpass svarade ${response.status}`);
-      return await response.json();
+      const text = await response.text();
+      if (!text.trim().startsWith("{")) throw new Error(`Overpass svarade ej JSON (${endpoint})`);
+      return JSON.parse(text);
     } catch (error) {
       lastError = error instanceof Error ? error : new Error("Overpass kunde inte nås");
     } finally {
@@ -1815,7 +1819,7 @@ function App() {
   const globalRuleCountsRef = useRef(new Map<OfficialRule, number>());
   const loadedGlobalOsmRef = useRef(new Set<"garage" | "free">());
 
-  const [allParking, setAllParking] = useState<ParkingPlace[]>(LOCAL_PARKING);
+  const [allParking, setAllParking] = useState<ParkingPlace[]>(() => [...LOCAL_PARKING, ...STOCKHOLM_HUBS]);
   const [category, setCategory] = useState<Category>("all");
   const [query, setQuery] = useState("");
   const [serviceTonightOnly, setServiceTonightOnly] = useState(false);
@@ -2153,11 +2157,11 @@ function App() {
   }, []);
 
   const fetchApiParking = useCallback(async (force = false) => {
-    const CACHE_KEY = "parksthlm-api-v4";
+    const CACHE_KEY = "parksthlm-api-v5";
     if (!force) {
       const cached = await readJsonCache<{ timestamp: number; places: ParkingPlace[]; version?: number }>(CACHE_KEY);
       if (cached) {
-        if (cached.version !== 4) {
+        if (cached.version !== 5) {
           void deleteJsonCache(CACHE_KEY);
         } else {
           if (Array.isArray(cached.places)) setAllParking((prev) => replaceSource(prev, "api", cached.places));
@@ -2170,12 +2174,29 @@ function App() {
       const payload = await fetchJsonWithBundledFallback("/api/stockholm-parking", "stockholm-parking.json");
       const places = parseApiParking(payload);
       setAllParking((prev) => replaceSource(prev, "api", places));
-      void writeJsonCache(CACHE_KEY, { timestamp: Date.now(), version: 4, places });
+      void writeJsonCache(CACHE_KEY, { timestamp: Date.now(), version: 5, places });
       if (force) showNotice(places.length + " infartsparkeringar uppdaterades");
     } catch {
       if (force) showNotice("Infartsparkeringar kunde inte nås. Sparad data används.");
     }
   }, [showNotice]);
+
+  const fetchBundledOsmParking = useCallback(async () => {
+    for (const url of bundledDataUrls("osm-parking.json")) {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) continue;
+        const payload: unknown = await res.json();
+        const places = parseOsmParking(payload);
+        if (places.length > 0) {
+          setAllParking((previous) => mergePlacesById(previous, places));
+          return;
+        }
+      } catch (error) {
+        console.warn("[ParkiSthlm:OSM] Kunde inte läsa förpaketerad osm-parking.json:", url, error);
+      }
+    }
+  }, []);
 
   const fetchOfficialRuleParking = useCallback(async (rules: OfficialRule[], scope: AreaScope) => {
     if (!navigator.onLine) return;
@@ -2309,7 +2330,8 @@ function App() {
 
   useEffect(() => {
     void fetchApiParking();
-  }, [fetchApiParking]);
+    void fetchBundledOsmParking();
+  }, [fetchApiParking, fetchBundledOsmParking]);
 
   useEffect(() => {
     const handleOnline = () => {
@@ -3291,6 +3313,10 @@ function App() {
         setClickedPosition(null);
         setLocating(false);
         mapRef.current?.flyTo({ center: toLngLat(next), zoom: 16, duration: 1200 });
+        void fetchOfficialRuleParking(
+          ["ptillaten", "prorelsehindrad", "pmotorcykel"],
+          { center: next, label: "din position", radiusKm: AREA_SEARCH_RADIUS_KM },
+        );
         showNotice("GPS-position hittad", {
           label: "Parkera här",
           run: () => quickParkAtPosition(next),
@@ -4565,24 +4591,8 @@ function App() {
               </button>
             )}
             <p className="place-note"><CircleAlert size={15} />{selectedParkingTariff ? TARIFFS[selectedParkingTariff].hours : selectedParking.note}</p>
-            {(selectedParkingTariff || selectedParking.source === "api") && selectedNavigation ? (
-              <div className="payment-card">
-                <small>Betala parkering</small>
-                <strong>{selectedParkingTariff ? `Taxa ${selectedParkingTariff} – välj rätt zonkod i appen` : "Kontrollera anläggningens betalningsapp"}</strong>
-                <div className="payment-actions">
-                  {PARKING_PAYMENT_PROVIDERS.map((provider) => (
-                    <button key={provider.id} type="button" title={provider.note} onClick={() => openExternalUrl(provider.url)}>
-                      <ExternalLink size={15} /> {provider.label}
-                    </button>
-                  ))}
-                  {["easypark", "parkster"].map((providerId) => (
-                    <button key={`${providerId}-app`} type="button" onClick={() => openExternalUrl(isIosDevice() ? PARKING_PAYMENT_APP_URLS[providerId].ios : PARKING_PAYMENT_APP_URLS[providerId].android)}>
-                      <ExternalLink size={15} /> {providerId === "easypark" ? "EasyPark" : "Parkster"}-appen
-                    </button>
-                  ))}
-                </div>
-                <span>Betala P är nedlagd sedan 2024. Stödet kan skilja sig mellan gator och anläggningar – zonkoden på skylten avgör.</span>
-              </div>
+            {selectedParking && selectedNavigation ? (
+              <PaymentCard place={selectedParking} tariff={selectedParkingTariff} openExternalUrl={openExternalUrl} />
             ) : null}
             <div className="place-actions">
               <button type="button" className="primary-action" onClick={() => void buildRoute(selectedParking)} disabled={routeLoading}>
@@ -4657,18 +4667,7 @@ function App() {
             </div>
             <p className="place-note"><CircleAlert size={15} />{clickedPlace.note}</p>
             {clickedPlace.tariff && clickedNavigation ? (
-              <div className="payment-card">
-                <small>Betala parkering</small>
-                <strong>{`Taxa ${clickedPlace.tariff} – välj rätt zonkod i appen`}</strong>
-                <div className="payment-actions">
-                  {PARKING_PAYMENT_PROVIDERS.map((provider) => (
-                    <button key={provider.id} type="button" title={provider.note} onClick={() => openExternalUrl(provider.url)}>
-                      <ExternalLink size={15} /> {provider.label}
-                    </button>
-                  ))}
-                </div>
-                <span>Zonkoden på skylten avgör vilken app som gäller här.</span>
-              </div>
+              <PaymentCard place={clickedPlace} tariff={clickedPlace.tariff} openExternalUrl={openExternalUrl} />
             ) : null}
             <div className="place-actions">
               <button type="button" className="primary-action" onClick={() => void buildRoute(clickedPlace)} disabled={routeLoading}>

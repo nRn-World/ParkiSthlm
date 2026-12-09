@@ -10,6 +10,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(PaymentAppLauncherPlugin.class);
         super.onCreate(savedInstanceState);
 
         // Appen har en tät kartlayout med fasta etikettstorlekar. Systemets

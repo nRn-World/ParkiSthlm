@@ -52,4 +52,15 @@
     <!-- Kartan har nytta av GPS men appen ska gå att installera även utan den. -->
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <uses-feature android:name="android.hardware.location.network" android:required="false" />
+
+    <!-- Gör att appen kan kolla om respektive betalningsapp redan är installerad och öppna den direkt. -->
+    <queries>
+        <package android:name="se.parkster.client.android" />
+        <package android:name="se.netix.eparkera" />
+        <package android:name="net.easypark.android" />
+        <package android:name="se.mobill.parking" />
+        <package android:name="com.aimoone.app" />
+        <package android:name="com.europark.mobilparkering" />
+        <package android:name="io.autopay.mobileApp" />
+    </queries>
 </manifest>

@@ -27,6 +27,10 @@ export type ParkingPlace = {
   mcSpaces?: number;
   evSpaces?: number;
   evConnections?: EvConnection[];
+  operator?: string;
+  facilityNumber?: string;
+  facilityUrl?: string;
+  paymentTags?: string[];
   source: "local" | "osm" | "osm-disabled" | "osm-ev" | "api" | "ocm" | "nobil" | "stockholm-open-data";
 };
 
