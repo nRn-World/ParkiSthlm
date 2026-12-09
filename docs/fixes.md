@@ -7,3 +7,4 @@
 
 - 2026-12-07: Fixade Play Console R8-varning genom att lägga till `shrinkResources true` och ersätta breda `-keep class ...** { *; }` med riktade Capacitor-regler.
 - 2026-12-07: Fixade GPS-knappen ("Kunde inte läsa din position just nu"): återställde nödvändiga R8-regler (`com.getcapacitor.**`, `iongeolocationlib.**`, `gms.location.**`, `kotlinx.coroutines.**`, `@PermissionCallback`) + lade till 4-stegs GPS-fallback (hög precision → balanserad 5 min cache → engångs-watchPosition → WebView) i `src/native-location.ts`. Verifierat grönt i release-APK `1.1.9 (35)` på Pixel 8 Pro-emulator.
+- 2026-12-09: Skilde på webb och native i `locationErrorMessage` (`src/native-location.ts`, `src/i18n-en.ts`) så att webbläsaren på datorn visar instruktion om webbläsar-/enhetsinställningar och omladdning istället för "i telefonens inställningar".

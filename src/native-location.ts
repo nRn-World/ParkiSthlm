@@ -97,13 +97,18 @@ export function classifyLocationError(error: unknown): LocationError {
 }
 
 export function locationErrorMessage(error: unknown): string {
+  const native = isNativePlatform();
   switch (classifyLocationError(error).reason) {
     case "geolocation-missing":
       return "Din webbläsare saknar stöd för GPS";
     case "permission-denied":
-      return "Platsbehörighet nekades. Tillåt plats för ParkiSthlm i telefonens inställningar.";
+      return native
+        ? "Platsbehörighet nekades. Tillåt plats för ParkiSthlm i telefonens inställningar."
+        : "Platsbehörighet nekades. Tillåt plats för sidan i webbläsaren (och enhetens platsinställningar) och ladda om.";
     case "location-disabled":
-      return "Platstjänster (GPS) är avstängda. Slå på plats i telefonens inställningar.";
+      return native
+        ? "Platstjänster (GPS) är avstängda. Slå på plats i telefonens inställningar."
+        : "Platstjänster är avstängda. Slå på plats i enhetens inställningar.";
     case "timeout":
       return "GPS-signalen tog för lång tid. Försök igen eller gå utomhus.";
     case "position-unavailable":
