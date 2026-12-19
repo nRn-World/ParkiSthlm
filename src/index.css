@@ -499,7 +499,8 @@ a:focus-visible {
   background: #eef5ff;
 }
 
-.resident-filter {
+.resident-filter,
+.area-filter {
   margin: 0 12px 10px;
   padding: 10px 11px;
   border: 1px solid #dbe4e2;
@@ -507,7 +508,8 @@ a:focus-visible {
   background: #fff;
 }
 
-.resident-filter label {
+.resident-filter label,
+.area-filter {
   display: grid;
   gap: 6px;
   color: #40525f;
@@ -516,6 +518,7 @@ a:focus-visible {
 }
 
 .resident-filter select,
+.area-filter select,
 .calculator-inputs select,
 .calculator-inputs input,
 .ev-advanced select {
@@ -3267,7 +3270,8 @@ a:focus-visible {
   }
 
   .results-sort button,
-  .ev-advanced select {
+  .ev-advanced select,
+  .area-filter select {
     min-height: 44px;
   }
 

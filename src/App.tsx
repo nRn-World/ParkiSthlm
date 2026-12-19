@@ -671,6 +671,7 @@ function compactPriceText(text: string) {
 }
 
 function placeTariffLabel(place: ParkingPlace) {
+  if (/pris osäkert/i.test(place.priceText)) return "Pris osäkert";
   if (place.free) return "Avgiftsfri";
   if (isTariffId(place.tariff)) return `Taxa ${place.tariff}`;
   return compactPriceText(place.priceText);
@@ -1755,6 +1756,37 @@ function collapseIdenticalEntries(places: ParkingPlace[]) {
   return result;
 }
 
+// A street-name search can span tariff zones (Holländargatan has current public
+// records for both tariff 2 and 3). Do not collapse that street-wide result to one
+// guessed fee: mark the searched records uncertain while keeping geometric records.
+function markConflictingStreetRates(places: ParkingPlace[]): ParkingPlace[] {
+  const groups = new Map<string, Set<string>>();
+  const keyFor = (place: ParkingPlace) => {
+    if (place.source !== "stockholm-open-data" || place.kind !== "street") return null;
+    const vehicle = (place.mcSpaces ?? 0) > 0 ? "mc" : (place.disabledSpaces ?? 0) > 0 ? "disabled" : "general";
+    return `${normalize(place.address)}|${vehicle}`;
+  };
+  places.forEach((place) => {
+    const key = keyFor(place);
+    if (!key) return;
+    const rates = groups.get(key) ?? new Set<string>();
+    rates.add(place.free ? "free" : place.tariff == null ? `unknown:${place.priceText}` : `tariff:${place.tariff}`);
+    groups.set(key, rates);
+  });
+  const conflicts = new Set([...groups].filter(([, rates]) => rates.size > 1).map(([key]) => key));
+  return places.map((place) => {
+    const key = keyFor(place);
+    if (!key || !conflicts.has(key)) return place;
+    return {
+      ...place,
+      tariff: null,
+      free: false,
+      priceText: "Pris osäkert – olika taxeuppgifter för gatan",
+      note: `${place.note} Pris osäkert: de tillgängliga föreskrifterna anger olika taxor för samma gatunamn. Kontrollera aktuell skyltning på plats.`,
+    };
+  });
+}
+
 const STREET_RULE_CELL_DEGREES = 0.002; // ca 220 m – större än sökradien nedan
 const STREET_RULE_MATCH_KM = 0.08;
 
@@ -1859,6 +1891,8 @@ function App() {
 
   const [allParking, setAllParking] = useState<ParkingPlace[]>(() => [...LOCAL_PARKING, ...STOCKHOLM_HUBS]);
   const [category, setCategory] = useState<Category>("all");
+  const [freeOnly, setFreeOnly] = useState(false);
+  const [selectedArea, setSelectedArea] = useState("all");
   const [query, setQuery] = useState("");
   const [serviceTonightOnly, setServiceTonightOnly] = useState(false);
   const [residentDistrict, setResidentDistrict] = useState("all");
@@ -2687,7 +2721,7 @@ function App() {
 
   const matchesCategory = useCallback((place: ParkingPlace) => {
     if (category === "all") return true;
-    if (category === "free") return place.free && (place.evSpaces ?? 0) === 0;
+    if (category === "free") return place.free;
     if (category === "garage") return place.kind === "garage" || (place.kind === "surface" && place.name !== "Parkering" && (place.evSpaces ?? 0) === 0 && !place.free && place.priceText !== "Pris ej verifierat");
     if (category === "street") return place.kind === "street" || place.kind === "surface";
     if (category === "disabled") return (place.disabledSpaces ?? 0) > 0;
@@ -2732,18 +2766,28 @@ function App() {
     });
     return [...districts].sort((first, second) => first.localeCompare(second, "sv"));
   }, [displayParking]);
+  const parkingAreas = useMemo(() => {
+    const areas = new Set<string>();
+    displayParking.forEach((place) => {
+      const area = place.area.trim();
+      if (area && !/^(stockholm|okänd|unknown)$/i.test(area)) areas.add(area);
+    });
+    return [...areas].sort((first, second) => first.localeCompare(second, "sv"));
+  }, [displayParking]);
   const filteredParking = useMemo(
     () => dedupeDisplayParking(
       displayParking.filter((place) =>
         !(hasOfficialStreetData && place.source === "local" && place.kind === "street")
         && (!limitToArea || !areaScope || isWithinArea(place, areaScope))
         && matchesCategory(place)
+        && (!freeOnly || place.free)
+        && (selectedArea === "all" || normalize(place.area).includes(normalize(selectedArea)) || normalize(place.address).includes(normalize(selectedArea)))
         && (category !== "resident" || residentDistrict === "all" || officialDistrictOf(place) === residentDistrict)
         && (!serviceTonightOnly || serviceTonightByPlace?.has(place.id)),
       ),
       category,
     ),
-    [areaScope, category, displayParking, hasOfficialStreetData, limitToArea, matchesCategory, residentDistrict, serviceTonightByPlace, serviceTonightOnly],
+    [areaScope, category, displayParking, freeOnly, hasOfficialStreetData, limitToArea, matchesCategory, residentDistrict, selectedArea, serviceTonightByPlace, serviceTonightOnly],
   );
   const feeCalculation = useMemo(() => {
     const start = new Date(calcStartInput);
@@ -2932,7 +2976,7 @@ function App() {
       if (!needle) return true;
       return normalize(`${place.name} ${place.address} ${place.area} ${place.kind} ${place.tariff ? `taxa ${place.tariff}` : "gratis"}`).includes(needle);
     });
-    return collapseIdenticalEntries(places)
+    return markConflictingStreetRates(collapseIdenticalEntries(places))
       .map((place) => ({ place, distance: distanceKm(focusPosition, [place.lat, place.lng] as LatLng) }))
       .sort((a, b) => a.distance - b.distance);
   }, [filteredParking, focusPosition, query]);
@@ -3043,6 +3087,15 @@ function App() {
 
   const selectCategory = (next: Category, fit = false) => {
     setCategory(next);
+    if (next === "free") setFreeOnly(false);
+    if (next === "all") {
+      setFreeOnly(false);
+      setSelectedArea("all");
+      setResidentDistrict("all");
+      setEvMinPower(0);
+      setEvConnector("all");
+      setServiceTonightOnly(false);
+    }
     setLimitToArea(false);
     setSelectedParking(null);
     setClickedPosition(null);
@@ -3068,6 +3121,23 @@ function App() {
   // Adress- och områdesökning via Nominatim. Används när man skickar sökningen och,
   // efter en kort paus, även när den lokala filtreringen inte hittar något. Utan det
   // andra steget ger ett områdesnamn som "Slussen" bara "Ingen parkering matchar".
+  const selectQuickCategory = (next: Category) => {
+    if (next === "free") {
+      if (category === "free") {
+        setCategory("all");
+        setFreeOnly(false);
+      } else if (category === "all" || category === "garage" || category === "ev") {
+        setFreeOnly((active) => !active);
+        setPanelOpen(true);
+      } else {
+        selectCategory("free");
+      }
+      return;
+    }
+    if (category === "free" && next !== "all") setFreeOnly(true);
+    selectCategory(next);
+  };
+
   const geocodeSearchLocations = useCallback(async (rawValue: string, quiet = false) => {
     const value = rawValue.trim();
     if (!value) return;
@@ -4087,7 +4157,7 @@ function App() {
     return sorted;
   }, [priceNowByTariff, resultSort, searchMatches]);
 
-  const resultKey = `${category}|${query}|${limitToArea ? areaScope?.label ?? "" : ""}|${serviceTonightOnly ? "service" : "all"}|${residentDistrict}|${evMinPower}|${evConnector}|${resultSort}`;
+  const resultKey = `${category}|${freeOnly ? "free" : "all"}|${selectedArea}|${query}|${limitToArea ? areaScope?.label ?? "" : ""}|${serviceTonightOnly ? "service" : "all"}|${residentDistrict}|${evMinPower}|${evConnector}|${resultSort}`;
   const resultLimit = resultWindow.key === resultKey ? resultWindow.limit : RESULTS_PAGE_SIZE;
   const visibleResults = sortedResults.slice(0, resultLimit);
   const hiddenResultCount = sortedResults.length - visibleResults.length;
@@ -4146,11 +4216,11 @@ function App() {
 
         <div className="quick-filters" aria-label="Snabbfilter">
           <button className={category === "all" ? "active" : ""} onClick={() => selectCategory("all")} type="button">Alla</button>
-          <button className={category === "garage" ? "active" : ""} onClick={() => selectCategory("garage")} type="button"><Warehouse size={15} /> Garage</button>
+          <button className={category === "garage" ? "active" : ""} onClick={() => selectQuickCategory("garage")} type="button"><Warehouse size={15} /> Garage</button>
           <button className={category === "street" ? "active" : ""} onClick={() => selectCategory("street")} type="button"><Route size={15} /> Gata</button>
-          <button className={category === "free" ? "active" : ""} onClick={() => selectCategory("free")} type="button">Gratis</button>
+          <button className={category === "free" || freeOnly ? "active" : ""} aria-pressed={category === "free" || freeOnly} onClick={() => selectQuickCategory("free")} type="button">Gratis</button>
           <button className={category === "disabled" ? "active" : ""} onClick={() => selectCategory("disabled")} type="button">Handikapp</button>
-          <button className={category === "ev" ? "active" : ""} onClick={() => selectCategory("ev")} type="button">Elbil</button>
+          <button className={category === "ev" ? "active" : ""} aria-pressed={category === "ev"} onClick={() => selectQuickCategory("ev")} type="button">Elbil</button>
           <button className={category === "mc" ? "active" : ""} onClick={() => selectCategory("mc")} type="button"><Bike size={15} /> MC</button>
           <button className={category === "resident" ? "active" : ""} onClick={() => selectCategory("resident")} type="button">Boende</button>
           <button className={serviceTonightOnly ? "active" : ""} onClick={() => { setServiceTonightOnly((active) => !active); setPanelOpen(true); }} type="button" aria-pressed={serviceTonightOnly}><Clock3 size={15} /> Städnatt</button>
@@ -4186,7 +4256,14 @@ function App() {
                   );
                 })}
               </div>
-              <button type="button" className={`street-toggle ${category === "street" ? "active" : ""}`} onClick={() => selectCategory("street")}>
+              <label className="area-filter">
+                <span>Område</span>
+                <select value={selectedArea} onChange={(event) => setSelectedArea(event.target.value)} aria-label="Filtrera parkering efter område">
+                  <option value="all">Alla områden</option>
+                  {parkingAreas.map((area) => <option key={area} value={area}>{area}</option>)}
+                </select>
+              </label>
+              <button type="button" className={`street-toggle ${category === "street" ? "active" : ""}`} onClick={() => selectQuickCategory("street")}>
                 <Route size={16} /> Visa endast gatu- och markparkering
               </button>
               {category === "resident" && residentDistricts.length > 0 ? (
@@ -4326,7 +4403,7 @@ function App() {
                 </section>
               )}
               <div className="results-heading">
-                <span>{limitToArea && areaScope ? `${categoryLabel(category)} i kartvyn` : typeof category !== "number" ? `${categoryLabel(category)} i Stockholmsområdet` : query ? "Sökresultat" : categoryLabel(category)}</span>
+                <span>{`${limitToArea && areaScope ? `${categoryLabel(category)} i kartvyn` : typeof category !== "number" ? `${categoryLabel(category)} i Stockholmsområdet` : query ? "Sökresultat" : categoryLabel(category)}${freeOnly && category !== "free" ? " · Gratis" : ""}${selectedArea !== "all" ? ` · ${selectedArea}` : ""}`}</span>
                 <button type="button" onClick={() => void loadCurrentMapView()} disabled={areaLoading || !online} title="Hämta parkeringsdata i aktuell kartvy">
                   <RefreshCw size={14} className={areaLoading ? "spin" : ""} />
                   {areaLoading ? "Hämtar" : `${filteredParking.length} platser`}
