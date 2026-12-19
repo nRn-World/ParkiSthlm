@@ -1494,7 +1494,22 @@ function parseOfficialRuleParking(payload: unknown, rule: OfficialRule): Parking
   });
 }
 
-async function fetchOverpass(query: string) {
+// Coalesces identical in-flight Overpass queries. Map movements and filter changes can
+// request the same area before the first response arrives; share that request rather
+// than consuming another public Overpass slot. Failed requests are removed immediately.
+const overpassInFlight = new Map<string, Promise<unknown>>();
+
+function fetchOverpass(query: string): Promise<unknown> {
+  const existing = overpassInFlight.get(query);
+  if (existing) return existing;
+  const request = fetchOverpassUnshared(query).finally(() => {
+    if (overpassInFlight.get(query) === request) overpassInFlight.delete(query);
+  });
+  overpassInFlight.set(query, request);
+  return request;
+}
+
+async function fetchOverpassUnshared(query: string) {
   let lastError: Error | undefined;
   const body = `data=${encodeURIComponent(query)}`;
   for (const endpoint of OVERPASS_ENDPOINTS) {
