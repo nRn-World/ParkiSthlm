@@ -14,7 +14,25 @@ export interface ParkingFilterOptions<T extends ParkingFilterPlace> {
   query?: string;
 }
 
+export interface ParsedSearchQuery {
+  tariff: number | null;
+  filter: "free" | "garage" | "street" | "disabled" | "ev" | "mc" | "resident" | null;
+  text: string;
+}
+
 export function matchesParkingFilters<T extends ParkingFilterPlace>(
   place: T,
   options?: ParkingFilterOptions<T>,
 ): boolean;
+
+export function matchesSearchText<T extends ParkingFilterPlace>(
+  place: T,
+  query: string,
+): boolean;
+
+export function parseSearchQuery(raw: string): ParsedSearchQuery;
+
+export function searchRelevance<T extends ParkingFilterPlace>(
+  place: T,
+  query: string,
+): number;
