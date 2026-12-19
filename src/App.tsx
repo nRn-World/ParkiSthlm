@@ -697,15 +697,22 @@ function placeKindLabel(place: ParkingPlace) {
 // för att tränga undan gatunamnet som rubrik.
 function placeListCopy(place: ParkingPlace) {
   const street = place.address.trim();
-  const isStreetAddress = street.length > 0 && !/^-?\d+(\.\d+)?,\s*-?\d+(\.\d+)?$/.test(street);
+  const hasUsefulAddress = street.length > 0
+    && !/^-?\d+(\.\d+)?,\s*-?\d+(\.\d+)?$/.test(street)
+    && !/^(adress saknas|address missing|unknown address)$/i.test(street);
+  const isStreetAddress = hasUsefulAddress;
   const isOfficialRule = place.source === "stockholm-open-data";
-  if (isStreetAddress && (isOfficialRule || place.name === street)) {
+  const rawName = place.name.trim();
+  const isDataJunkName = /^(typ\s*2(?:\s*uttag)?|type\s*2(?:\s*outlet)?|adress saknas|address missing)$/i.test(rawName);
+  const heading = isDataJunkName ? (place.kind === "garage" ? "Parkeringsgarage" : "Laddstation") : rawName;
+  const location = hasUsefulAddress ? street : place.area;
+  if (isStreetAddress && (isOfficialRule || rawName === street)) {
     return {
       heading: street,
-      detail: place.typeLabel ?? (isOfficialRule ? place.area : `${place.address} · ${place.area}`),
+      detail: place.typeLabel ?? (isOfficialRule ? place.area : `${street} · ${place.area}`),
     };
   }
-  return { heading: place.name, detail: `${place.address} · ${place.area}` };
+  return { heading, detail: location && location !== heading ? `${location} · ${place.area}` : place.area };
 }
 
 function formatClock(date: Date) {
@@ -977,13 +984,16 @@ function parseOsmParking(payload: unknown): ParkingPlace[] {
         : "surface";
     const free = tags.fee === "no";
     const streetAddress = [tags["addr:street"], tags["addr:housenumber"]].filter(Boolean).join(" ");
+    const taggedName = tags.name?.trim();
+    const junkName = /^(typ\s*2(?:\s*uttag)?|type\s*2(?:\s*outlet)?|adress saknas|address missing)$/i.test(taggedName ?? "");
+    const cleanTaggedName = junkName ? undefined : taggedName;
     const name = isDisabledSpace
       ? "Parkering för rörelsehindrade"
       : isMotorcycleSpace
         ? "MC-parkering"
         : isChargingStation
-          ? (tags.name || tags.operator || "Laddstation")
-          : tags.name || tags.operator || (streetAddress ? `Parkering ${streetAddress}` : (kind === "garage" ? "Parkeringsgarage" : "Parkering"));
+          ? (cleanTaggedName || tags.operator || "Laddstation")
+          : cleanTaggedName || tags.operator || (streetAddress ? `Parkering ${streetAddress}` : (kind === "garage" ? "Parkeringsgarage" : "Parkering"));
     const paymentTags: string[] = [];
     if (tags["payment:easypark"] === "yes") paymentTags.push("easypark");
     if (tags["payment:parkster"] === "yes") paymentTags.push("parkster");
@@ -1015,7 +1025,7 @@ function parseOsmParking(payload: unknown): ParkingPlace[] {
     return [{
       id: `osm-${String(element.type)}-${String(element.id)}`,
       name,
-      address: streetAddress || tags.description || tags.name || `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
+      address: streetAddress || tags.description || "Adress saknas",
       area: tags["addr:suburb"] || tags["addr:city"] || "Stockholm",
       lat,
       lng,
@@ -1542,7 +1552,20 @@ function bundledDataUrls(fileName: string) {
   ]));
 }
 
-async function fetchJsonWithBundledFallback(apiUrl: string, fileName: string, init?: RequestInit) {
+const jsonDataInFlight = new Map<string, Promise<unknown>>();
+
+function fetchJsonWithBundledFallback(apiUrl: string, fileName: string, init?: RequestInit): Promise<unknown> {
+  const key = `${init?.method ?? "GET"}:${apiUrl}:${typeof init?.body === "string" ? init.body : ""}`;
+  const existing = jsonDataInFlight.get(key);
+  if (existing) return existing;
+  const request = fetchJsonWithBundledFallbackUnshared(apiUrl, fileName, init).finally(() => {
+    if (jsonDataInFlight.get(key) === request) jsonDataInFlight.delete(key);
+  });
+  jsonDataInFlight.set(key, request);
+  return request;
+}
+
+async function fetchJsonWithBundledFallbackUnshared(apiUrl: string, fileName: string, init?: RequestInit) {
   // Den inbyggda appen (Capacitor) har ingen lokal /api-proxy, så hoppa direkt till paketerad data.
   if (!isNativeApp()) {
     try {
@@ -3055,14 +3078,15 @@ function App() {
       if (elapsed < 1100) await new Promise((resolve) => window.setTimeout(resolve, 1100 - elapsed));
       lastGeocodeRef.current = Date.now();
       const params = new URLSearchParams({
-        q: `${value}, Stockholm`,
+        q: value,
         format: "jsonv2",
         limit: "5",
         countrycodes: "se",
         addressdetails: "1",
         "accept-language": lang,
         bounded: "1",
-        viewbox: "17.75,59.48,18.35,59.15",
+        // Regional extent includes Märsta and Arlanda while keeping results bounded in Sweden.
+        viewbox: "17.2,60.0,18.6,58.9",
       });
       const response = await fetch(`https://nominatim.openstreetmap.org/search?${params.toString()}`, {
         headers: { Accept: "application/json" },
