@@ -4,6 +4,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import type { Feature as GeoFeature, FeatureCollection as GeoFeatureCollection } from "geojson";
 import { ensureIdbVersion, idbDel, idbGet, idbSet } from "./idb-cache";
+import { matchesParkingFilters } from "./parking-filter-logic.mjs";
 import { trackEvent } from "./analytics";
 import wazeLogo from "./assets/waze-logo.webp";
 import { downloadTiles, nativeTileRequestTransform } from "./tile-cache";
@@ -2779,9 +2780,7 @@ function App() {
       displayParking.filter((place) =>
         !(hasOfficialStreetData && place.source === "local" && place.kind === "street")
         && (!limitToArea || !areaScope || isWithinArea(place, areaScope))
-        && matchesCategory(place)
-        && (!freeOnly || place.free)
-        && (selectedArea === "all" || normalize(place.area).includes(normalize(selectedArea)) || normalize(place.address).includes(normalize(selectedArea)))
+        && matchesParkingFilters(place, { matchesCategory, freeOnly, selectedArea, query })
         && (category !== "resident" || residentDistrict === "all" || officialDistrictOf(place) === residentDistrict)
         && (!serviceTonightOnly || serviceTonightByPlace?.has(place.id)),
       ),
