@@ -2747,7 +2747,7 @@ function App() {
   const hasOfficialStreetData = allParking.some((place) => place.id.startsWith("stockholm-open-data-ptillaten-"));
   // Adressberikningen görs i en memo i stället för i en effekt som skriver tillbaka till
   // samma state – annars renderas hela trädet två gånger per datamängdsändring.
-  const displayParking = useMemo(() => addNearbyStreetAddresses(allParking), [allParking]);
+  const displayParking = useMemo(() => markConflictingStreetRates(addNearbyStreetAddresses(allParking)), [allParking]);
   const serviceTonightByPlace = useMemo(() => {
     if (!serviceTonightOnly) return null;
     const now = new Date(clock);
@@ -3085,7 +3085,7 @@ function App() {
     }
   }, [category, filteredParking, mapZoom, selectedParking, serviceTonightByPlace, serviceTonightOnly, viewCenter, mapReady]);
 
-  const selectCategory = (next: Category, fit = false) => {
+  const selectCategory = (next: Category, fit = false, preserveContext = false) => {
     setCategory(next);
     if (next === "free") setFreeOnly(false);
     if (next === "all") {
@@ -3096,17 +3096,17 @@ function App() {
       setEvConnector("all");
       setServiceTonightOnly(false);
     }
-    setLimitToArea(false);
+    if (!preserveContext) setLimitToArea(false);
     setSelectedParking(null);
     setClickedPosition(null);
     setSearchLocations([]);
     setSearchFocused(false);
     setPanelOpen(true);
     if (typeof next !== "number") {
-      setQuery("");
+      if (!preserveContext) setQuery("");
       void loadParkingAround(next);
     } else {
-      setQuery("");
+      if (!preserveContext) setQuery("");
       setAreaLoading(true);
       void fetchAllOfficialRuleParking(["ptillaten"])
         .catch(() => showNotice("Taxeregler kunde inte uppdateras. Sparad data visas."))
@@ -3130,12 +3130,17 @@ function App() {
         setFreeOnly((active) => !active);
         setPanelOpen(true);
       } else {
-        selectCategory("free");
+        selectCategory("free", false, true);
       }
       return;
     }
+    if (category === next && next !== "all") {
+      setCategory("all");
+      setPanelOpen(true);
+      return;
+    }
     if (category === "free" && next !== "all") setFreeOnly(true);
-    selectCategory(next);
+    selectCategory(next, false, true);
   };
 
   const geocodeSearchLocations = useCallback(async (rawValue: string, quiet = false) => {
@@ -4578,7 +4583,7 @@ function App() {
               </div>
             </div>
             <div className="place-facts">
-              <div className="place-fact"><small>Pris</small><strong>{selectedParking.free ? "Gratis" : selectedParkingTariff ? getCurrentPrice(selectedParkingTariff).label : compactPriceText(selectedParking.priceText)}</strong></div>
+              <div className="place-fact"><small>Pris</small><strong>{selectedParking.free ? "Avgiftsfri" : isFreeNow(selectedParking, priceNowByTariff) ? "Gratis nu" : placeTariffLabel(selectedParking)}</strong></div>
               <div className="place-fact"><small>Avstånd</small><strong>{formatDistance(selectedParkingDistance ?? distanceKm(focusPosition, [selectedParking.lat, selectedParking.lng]))}</strong></div>
               {selectedParking.spaces ? <div className="place-fact"><small>Platser</small><strong>{selectedParking.spaces}</strong></div> : null}
               {(selectedParking.disabledSpaces ?? 0) > 0 ? <div className="place-fact"><small>Handikapp</small><strong>{`${selectedParking.disabledSpaces} ${selectedParking.disabledSpaces !== 1 ? "platser" : "plats"}`}</strong></div> : null}
