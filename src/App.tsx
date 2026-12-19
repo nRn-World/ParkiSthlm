@@ -673,6 +673,7 @@ function compactPriceText(text: string) {
 
 function placeTariffLabel(place: ParkingPlace) {
   if (/pris osäkert/i.test(place.priceText)) return "Pris osäkert";
+  if (/pris ej verifierat|pris saknas|pris ej rapporterat|laddkostnad ej rapporterad/i.test(place.priceText)) return "Pris ej verifierat";
   if (place.free) return "Avgiftsfri";
   if (isTariffId(place.tariff)) return `Taxa ${place.tariff}`;
   return compactPriceText(place.priceText);
