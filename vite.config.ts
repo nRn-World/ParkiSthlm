@@ -134,6 +134,12 @@ export default defineConfig(({ mode }) => {
   const isNativeBuild = mode === "native";
   return {
     base: isNativeBuild ? "/" : env.VITE_BASE_URL ?? "/",
+    server: {
+      host: "0.0.0.0",
+      // Arena branch previews are served from sandbox-specific e2b.app subdomains.
+      // Restrict the dev-server exception to that suffix; this is not a production host allowlist.
+      allowedHosts: [".e2b.app"],
+    },
     plugins: [react(), tailwindcss(), viteSingleFile(), localDataProxy(env)],
     resolve: {
       alias: {

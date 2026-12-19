@@ -499,7 +499,8 @@ a:focus-visible {
   background: #eef5ff;
 }
 
-.resident-filter {
+.resident-filter,
+.area-filter {
   margin: 0 12px 10px;
   padding: 10px 11px;
   border: 1px solid #dbe4e2;
@@ -507,7 +508,8 @@ a:focus-visible {
   background: #fff;
 }
 
-.resident-filter label {
+.resident-filter label,
+.area-filter {
   display: grid;
   gap: 6px;
   color: #40525f;
@@ -516,6 +518,7 @@ a:focus-visible {
 }
 
 .resident-filter select,
+.area-filter select,
 .calculator-inputs select,
 .calculator-inputs input,
 .ev-advanced select {
@@ -3217,6 +3220,95 @@ a:focus-visible {
 
   .place-utility-actions button:last-child {
     grid-column: 1 / -1;
+  }
+}
+
+/* Small-screen layout guardrails: keep the existing panel/map visual language, but
+   let the list own the remaining height instead of capping its parent by viewport %. */
+@media (max-width: 860px) {
+  .map-panel.panel-open {
+    display: flex;
+    height: auto;
+    max-height: calc(100dvh - 112px - var(--app-top-inset, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+
+  .map-panel.panel-open .panel-body {
+    min-height: 0;
+    max-height: none;
+    flex: 1 1 auto;
+  }
+
+  .map-panel.panel-open .parking-results,
+  .map-panel.panel-open .location-results {
+    min-height: 0;
+  }
+
+  .map-panel.panel-open .result-list {
+    min-height: 86px;
+    scroll-padding-block: 8px;
+    scroll-behavior: smooth;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
+  }
+
+  .map-panel.panel-open .parking-result {
+    min-height: 80px;
+    scroll-snap-align: start;
+  }
+
+  .map-panel.panel-open .result-list {
+    scroll-snap-type: y proximity;
+  }
+
+  .quick-filters {
+    scroll-padding-inline: 10px;
+  }
+
+  .quick-filters button {
+    min-height: 44px;
+    flex: 0 0 auto;
+  }
+
+  .results-sort button,
+  .ev-advanced select,
+  .area-filter select {
+    min-height: 44px;
+  }
+
+  .panel-foot {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 380px) {
+  .map-panel.panel-open {
+    max-height: calc(100dvh - 104px - var(--app-top-inset, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+
+  .map-panel.panel-open .result-list {
+    min-height: 82px;
+  }
+
+  .results-sort {
+    gap: 4px;
+    padding-right: 10px;
+    padding-left: 10px;
+  }
+
+  .results-sort button {
+    padding-inline: 3px;
+    font-size: 10px;
+  }
+
+  .ev-advanced {
+    gap: 5px;
+    padding-right: 10px;
+    padding-left: 10px;
+  }
+
+  .ev-advanced select {
+    padding-inline: 6px;
+    font-size: 10px;
   }
 }
 
