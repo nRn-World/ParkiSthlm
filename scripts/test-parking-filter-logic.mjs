@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { matchesParkingFilters } from "../src/parking-filter-logic.mjs";
+import { matchesParkingFilters, matchesSearchText, parseSearchQuery, searchRelevance } from "../src/parking-filter-logic.mjs";
 
 const isGarage = (place) => place.kind === "garage";
 const isEv = (place) => (place.evSpaces ?? 0) > 0;
@@ -24,4 +24,31 @@ assert.equal(matchesParkingFilters(freeEv, { matchesCategory: isEv, freeOnly: tr
 assert.equal(matchesParkingFilters(freeEv, { matchesCategory: isEv, freeOnly: true, query: "wrong place", selectedArea: "Norrmalm" }), false, "query cannot replace other predicates");
 assert.equal(matchesParkingFilters(freeEv, { matchesCategory: isEv, freeOnly: true }), true, "removing area/search preserves remaining filters");
 assert.equal(matchesParkingFilters(freeEv), true, "reset/default has no active restrictions");
-console.log("Alla 12 kompositionstester för parkeringsfilter godkända.");
+
+// --- matchesSearchText: ordvis träff i stället för hela frasen ---
+const konserthus = { name: "Konserthusgaraget", address: "Klarabergsviadukten 7", area: "Norrmalm", kind: "garage", tariff: 1 };
+assert.equal(matchesSearchText(konserthus, "Konserthuset"), true, "namn med gemensamt prefix (Konserthuset ~ Konserthusgaraget)");
+assert.equal(matchesSearchText(konserthus, "konserthus vasastan"), false, "alla ord måste matcha (AND per ord)");
+assert.equal(matchesSearchText({ ...garageVasastan, area: "Vasastan" }, "Garage Vasastaden"), true, "ordet vasastaden matchar vasastan via prefix");
+assert.equal(matchesSearchText(freeStreet, "sveavagen 20"), true, "fras som delsträng");
+assert.equal(matchesSearchText(freeStreet, "nacka"), false, "ihopfallande ord får inte gissa fram träffar");
+assert.equal(matchesSearchText(freeStreet, ""), true, "tom söktext matchar allt");
+assert.equal(matchesSearchText(garageVasastan, "Konserthusgaraget"), false, "garageord i sökordet får inte träffa alla garagen");
+assert.equal(matchesSearchText({ name: "Parkando", address: "Parkvägen 1", area: "Solna", kind: "garage" }, "Parkaden"), false, "närliggande men skilda namn är inte dubbletter");
+
+// --- parseSearchQuery: filterord + plats, aldrig påhittade filter ---
+assert.deepEqual(parseSearchQuery("Gratis Sveavägen"), { tariff: null, filter: "free", text: "sveavagen" }, "Gratis + gata");
+assert.deepEqual(parseSearchQuery("Garage Vasastaden"), { tariff: null, filter: "garage", text: "vasastaden" }, "Garage + område");
+assert.deepEqual(parseSearchQuery("gratis nu"), { tariff: null, filter: "free", text: "" }, "'nu' är inte en plats");
+assert.deepEqual(parseSearchQuery("RB Ymer"), { tariff: null, filter: null, text: "rb ymer" }, "vanlig söktext rör sig inte");
+assert.deepEqual(parseSearchQuery("Taxa 3"), { tariff: 3, filter: null, text: "" }, "taxa som helt ord");
+assert.deepEqual(parseSearchQuery("elbil"), { tariff: null, filter: "ev", text: "" }, "bart filterord");
+assert.deepEqual(parseSearchQuery("Konserthuset"), { tariff: null, filter: null, text: "konserthuset" }, "platsnamn lämnas som text");
+
+// --- searchRelevance: rätt plats först ---
+assert.equal(searchRelevance({ name: "Konserthusgaraget" }, "Konserthus"), 1, "namn som börjar på sökordet rangeras högt");
+assert.equal(searchRelevance({ name: "Konserthusgaraget" }, "Konserthusgaraget"), 0, "exakt lika");
+assert.equal(searchRelevance({ name: "Konserthusgaraget" }, "Konserthus g"), 1, "namn som börjar på prefixet rangeras högt");
+assert.ok(searchRelevance({ name: "Konserthusgaraget" }, "Konserth") < searchRelevance({ name: "Klarabergsviadukten" }, "Konserth"), "namnträff slår adressträff");
+
+console.log("Alla 30 kompositionstester för parkeringsfilter godkända.");

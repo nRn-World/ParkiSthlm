@@ -4478,6 +4478,53 @@ a:focus-visible {
   letter-spacing: -0.02em;
 }
 
+/* Teckenförklaring för kartmarkörerna (P/G/E/H/M) i infosidan. */
+.legend-card {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid #e5ebe9;
+  border-radius: 14px;
+  background: #f7f9f8;
+}
+
+.legend-title {
+  display: block;
+  margin-bottom: 9px;
+  color: #263746;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.legend-rows {
+  display: grid;
+  gap: 7px;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #52636e;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.legend-dot {
+  display: grid;
+  width: 21px;
+  height: 21px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 2px solid #fff;
+  border-radius: 7px 7px 7px 2px;
+  color: #fff;
+  background: var(--marker-color);
+  box-shadow: 0 3px 8px rgba(22, 37, 54, 0.22);
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 900;
+}
+
 .about-sheet .support-card { margin: 0 0 14px; }
 
 .about-grid {
@@ -4545,6 +4592,14 @@ a:focus-visible {
 
 .dark .about-stats span { background: rgba(127, 176, 255, 0.1); }
 .dark .about-stats strong { color: #7fb0ff; }
+
+.dark .legend-card {
+  border-color: rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.dark .legend-title { color: #eef4f8; }
+.dark .legend-item { color: #9fb0bb; }
 
 .dark .about-card {
   border-color: rgba(255, 255, 255, 0.09);
@@ -4755,5 +4810,141 @@ a:focus-visible {
 
   .map-panel.panel-open .parking-result {
     scroll-snap-align: start;
+  }
+}
+
+/* Extra tätt på de minsta skärmarna (320×568): krom ovanför listan skärs ner
+   så att listan rymmer minst ett helt kort PLUS "Visa fler"-knappen när listan
+   är scrollad till botten – annars klipps sista kortet. Innehållet ändras inte,
+   bara mellanrum och rubrikens radbrytning. */
+@media (max-width: 360px) {
+  .map-panel .search-box {
+    margin-bottom: 6px;
+  }
+
+  .map-panel .quick-filters {
+    padding-bottom: 8px;
+  }
+
+  .map-panel .list-toggle {
+    margin-bottom: 6px;
+  }
+
+  .map-panel .results-heading {
+    padding-top: 8px;
+    padding-bottom: 6px;
+  }
+
+  .map-panel .results-heading span {
+    font-size: 11px;
+    line-height: 1.3;
+  }
+
+  .map-panel .results-sort {
+    padding-bottom: 4px;
+  }
+
+  .map-panel .panel-foot {
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+
+  .map-panel .show-more-results {
+    margin: 3px 0 2px;
+  }
+
+  .map-panel.panel-open .result-list {
+    padding-bottom: 10px;
+  }
+}
+
+/* "Visa fler" i foten är bara en liten skärmvariant – den står som rad två i
+   panelens fot när skärmen är ≤360 px, och listans egen knapp döljs då. */
+.show-more-foot {
+  display: none;
+}
+
+@media (max-width: 360px) {
+  /* Tagglinjen ryms inte bredvid logotypen på 320 px. */
+  .brand-row .brand small {
+    display: none;
+  }
+
+  /* Etikett + select på en rad i stället för två – sparar ~24 px när
+     Garage+Elbil-visar det avancerade elbilfältet. aria-label finns kvar. */
+  .ev-advanced {
+    gap: 6px;
+    padding-bottom: 4px;
+  }
+
+  .ev-advanced label {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 4px;
+  }
+
+  .ev-advanced label span {
+    font-size: 9px;
+  }
+
+  .ev-advanced select {
+    height: 36px;
+    min-height: 36px;
+    padding-block: 0;
+  }
+
+  /* Listan får inte innehålla "Visa fler" på små skärmar – knappen ligger i
+     foten i stället, annars blir det död yta under sista kortet i scrollen. */
+  .result-list .show-more-results {
+    display: none;
+  }
+
+  /* Korten får mindre vertikal padding – sista kortet (86 px med EV-rad)
+     måste få plats i listans minsta höjd. */
+  .map-panel.panel-open .parking-result {
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+
+  .map-panel .panel-foot {
+    flex-wrap: wrap;
+    row-gap: 2px;
+    padding: 3px 10px;
+  }
+
+  .map-panel .panel-foot .show-more-foot {
+    display: flex;
+    flex: 1 0 100%;
+    height: 30px;
+    margin: 0;
+  }
+
+  /* Krom ovanför listan trimmas några pixrar – varje räknas till listans
+     minsta höjd (96 px = ett helt kort + luft) på 320×568. */
+  .map-panel .brand-row {
+    padding-top: 3px;
+    padding-bottom: 3px;
+  }
+
+  .map-panel .quick-filters {
+    padding-bottom: 6px;
+  }
+
+  .map-panel .list-toggle {
+    height: 32px;
+    margin-bottom: 2px;
+  }
+
+  .map-panel .results-heading {
+    padding-top: 5px;
+    padding-bottom: 3px;
+  }
+
+  .map-panel .results-sort {
+    padding-bottom: 2px;
+  }
+
+  .map-panel .ev-advanced {
+    padding-bottom: 0;
   }
 }
