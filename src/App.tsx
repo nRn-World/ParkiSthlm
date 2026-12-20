@@ -691,6 +691,7 @@ function placeKindLabel(place: ParkingPlace) {
         : null;
   if (place.kind === "garage") return amenity ? `Parkeringsgarage · ${amenity}` : "Parkeringsgarage";
   if (amenity) return amenity;
+  if (place.kind === "charger") return "Laddplats";
   if (place.kind === "surface") return "Markparkering";
   return "Gatuparkering";
 }
@@ -714,6 +715,15 @@ function placeListCopy(place: ParkingPlace) {
       heading: street,
       detail: place.typeLabel ?? (isOfficialRule ? place.area : `${street} · ${place.area}`),
     };
+  }
+  // Namnlösa generiska kort ("Parkering", "Laddstation", "Parkering Stockholm")
+  // visar adressen som rubrik när källan har en riktig adress – kortet får en
+  // verklig identitet i stället för ett generiskt namn.
+  const normalizedHeading = normalize(rawName);
+  const isGenericName = GENERIC_PLACE_NAMES.has(normalizedHeading)
+    || /^(laddplats|parkeringsplats|parkering|laddstation)(\s|$)/.test(normalizedHeading);
+  if (isGenericName && hasUsefulAddress && rawName !== street) {
+    return { heading: street, detail: place.typeLabel ?? place.area };
   }
   return { heading, detail: location && location !== heading ? `${location} · ${place.area}` : place.area };
 }
@@ -810,8 +820,9 @@ function titleCaseArea(text: string) {
 
 function isJunkRecord(place: ParkingPlace): boolean {
   const name = normalize(place.name);
-  // Testposter från källorna ska aldrig visas.
-  if (/(^|\s)test(\s|$)/.test(name) || name.includes("epspot")) return true;
+  // Testposter från källorna ska aldrig visas – även när källan skiljer med
+  // skiljetecken ("TEST, Skeppsbron", "TEST-Skeppsbron").
+  if (/(^|[^a-z])test([^a-z]|$)/.test(name) || name.includes("epspot")) return true;
   // Personal-/anställningsparkering är inte allmän parkering.
   if (/\bstaff parking\b|\bpersonalparkering\b/.test(name)) return true;
   // Appen gäller Storstockholm – poster utanför regionen (Malmö, Nyköping, Nässjö …) hör inte hemma,
@@ -819,9 +830,15 @@ function isJunkRecord(place: ParkingPlace): boolean {
   if (place.lat < STOCKHOLM_DATA_BOUNDS.minLat || place.lat > STOCKHOLM_DATA_BOUNDS.maxLat
     || place.lng < STOCKHOLM_DATA_BOUNDS.minLng || place.lng > STOCKHOLM_DATA_BOUNDS.maxLng) return true;
   if (["malmo", "nykoping", "nassjo"].includes(normalize(place.area))) return true;
-  // Anonyma "Parkering"/"Laddplats …"-kort utan användbar adress (koordinat eller tom).
-  const genericName = GENERIC_PLACE_NAMES.has(name) || /^(laddplats|parkeringsplats|parkering)\s/.test(name);
-  if (genericName && (isCoordinateAddress(place.address) || !place.address?.trim() || normalize(place.address) === normalize(place.area))) return true;
+  // Anonyma "Parkering"/"Laddplats …"-kort utan användbar adress (koordinat,
+  // tom eller platshållartexten "Adress saknas") göms – de har ingen verklig
+  // identitet att visa. Källans riktiga adress används istället när den finns.
+  const genericName = GENERIC_PLACE_NAMES.has(name) || /^(laddplats|parkeringsplats|parkering|laddstation)(\s|$)/.test(name);
+  const addressless = isCoordinateAddress(place.address)
+    || !place.address?.trim()
+    || /^(adress saknas|address missing|unknown address)$/i.test(place.address.trim())
+    || normalize(place.address) === normalize(place.area);
+  if (genericName && addressless) return true;
   return false;
 }
 
@@ -1035,6 +1052,28 @@ function parseOsmSocketTags(tags: Record<string, string>): EvConnection[] | unde
   return connections.length > 0 ? connections : undefined;
 }
 
+// Källans text för laddningspriset ("20 SEK/hour", "6 SEK per hour") översätts
+// till appens enda prisformat – kr per tim. kWh-priser är laddkostnad och får
+// aldrig bli parkeringspris; sådana lämnas här utan värde (faller tillbaka på
+// "Pris ej verifierat" / avgift enligt källan). Okända format kastas också,
+// i stället för att visas i främmande format.
+function normalizeParkingCharge(charge: string | undefined): string | undefined {
+  const raw = (charge ?? "").trim();
+  if (!raw) return undefined;
+  if (/kwh/i.test(raw)) return undefined;
+  const swedish = (value: string) => value.replace(",", ".").replace(/(\d)\.(\d)/, "$1,$2");
+  // Redan svenskt format behålls oförändrat.
+  if (/^\d+(?:[.,]\d+)?\s*kr\s*\/\s*(?:tim|dygn|dag)$/i.test(raw)) return raw;
+  // Hela uttrycket måste matcha – annars får vi aldrig urklipp som
+  // "110 SEK/24 h" att bli "24 kr/tim". Enheten ska följa beloppet
+  // direkt med "/" eller "per".
+  const hourly = raw.match(/^~?\s*(\d+(?:[.,]\d+)?)\s*(?:sek)?\s*(?:\/\s*|\s+per\s+)\s*(?:hour|hours|h|timme|timmar)$/i);
+  if (hourly) return `${swedish(hourly[1])} kr/tim`;
+  const daily = raw.match(/^~?\s*(\d+(?:[.,]\d+)?)\s*(?:sek)?\s*(?:\/\s*|\s+per\s+)\s*(?:day|dygn|24\s*h)$/i);
+  if (daily) return `${swedish(daily[1])} kr/dygn`;
+  return undefined;
+}
+
 function parseOsmParking(payload: unknown): ParkingPlace[] {
   if (!payload || typeof payload !== "object" || !("elements" in payload)) return [];
   const elements = (payload as { elements?: Array<Record<string, unknown>> }).elements;
@@ -1105,14 +1144,17 @@ function parseOsmParking(payload: unknown): ParkingPlace[] {
       area: tags["addr:suburb"] || tags["addr:city"] || "Stockholm",
       lat,
       lng,
-      kind: isChargingStation ? "surface" : kind,
+      kind: isChargingStation ? "charger" : kind,
       tariff: null,
       free,
       maxMinutes: parseOsmMaxstay(tags.maxstay),
-      priceText: free ? "Avgiftsfri enligt OpenStreetMap" : tags.charge || (tags.fee === "yes" ? "Avgift enligt OpenStreetMap" : "Pris ej verifierat"),
-      note: isDisabledSpace
-        ? "Handikapparkering. Gällande regler skyltas på plats."
-        : isMotorcycleSpace
+      priceText: free
+        ? "Avgiftsfri enligt OpenStreetMap"
+        : normalizeParkingCharge(tags.charge) ?? (tags.fee === "yes" ? "Avgift enligt OpenStreetMap" : "Pris ej verifierat"),
+      note: [
+        isDisabledSpace
+          ? "Handikapparkering. Gällande regler skyltas på plats."
+          : isMotorcycleSpace
           ? "MC-parkering enligt OpenStreetMap. Kontrollera skyltning och fordonsslag på plats."
           : isChargingStation
           ? "Laddstation enligt OpenStreetMap. Ladd- och parkeringsavgift verifieras inte av denna källa."
@@ -1121,6 +1163,12 @@ function parseOsmParking(payload: unknown): ParkingPlace[] {
               ? "Markerad som avgiftsfri i OpenStreetMap. Kontrollera skyltningen på plats."
               : "Markerad som avgiftsfri i OpenStreetMap. Kontrollera alltid skyltning på plats."
             : "Pris saknas eller är osäkert i OpenStreetMap. Kontrollera infart eller skyltning på plats.",
+        // Råpriset från källan sparas när vi inte visar det oförändrat, så att
+        // inget försvinner (t.ex. kWh-kostnad som inte är parkeringspris).
+        tags.charge && normalizeParkingCharge(tags.charge) !== tags.charge.trim()
+          ? `Källans prisuppgift: ${tags.charge.trim()}.`
+          : null,
+      ].filter(Boolean).join(" "),
       spaces: Number.isFinite(Number(tags.capacity)) ? Number(tags.capacity) : undefined,
       disabledSpaces: disabledSpacesVal,
       mcSpaces: mcSpacesVal,
@@ -1323,11 +1371,16 @@ function parseOcmParking(payload: unknown): ParkingPlace[] {
       area: addr.Town || "Stockholm",
       lat: addr.Latitude,
       lng: addr.Longitude,
-      kind: "surface",
+      kind: "charger",
       tariff: null,
       free: false,
-      priceText: p.UsageCost || "Laddkostnad ej rapporterad",
-      note: addr.AccessComments ? "Info: " + addr.AccessComments : "Laddstation från Open Charge Map. Avgift är inte verifierad.",
+      // UsageCost beskriver laddkostnaden (ofta kr/kWh) – det är inte ett
+      // parkeringspris och får inte stå i prisrutan. Källan sparas i noteringen.
+      priceText: "Pris ej verifierat",
+      note: [
+        addr.AccessComments ? "Info: " + addr.AccessComments : "Laddstation från Open Charge Map. Parkeringens avgift är inte verifierad.",
+        p.UsageCost ? `Laddkostnad enligt källan: ${p.UsageCost}.` : null,
+      ].filter(Boolean).join(" "),
       evSpaces: totalPoints,
       evConnections: connections.length > 0 ? connections : undefined,
       source: "ocm",
@@ -1713,10 +1766,10 @@ function parseNobilParking(payload: unknown): ParkingPlace[] {
       area: details.city || details.City || "Stockholm",
       lat,
       lng,
-      kind: "surface",
+      kind: "charger",
       tariff: null,
       free: false,
-      priceText: "Laddkostnad ej rapporterad",
+      priceText: "Pris ej verifierat",
       note: [details.accessibility, details.usercomment, details.Description_of_location, details.User_comment].filter(Boolean).join(". ") || "Laddstation från NOBIL. Avgift är inte verifierad.",
       evSpaces: Number(details.chargerpointnumber ?? details.Number_charging_points) > 0 ? Number(details.chargerpointnumber ?? details.Number_charging_points) : 1,
       source: "nobil",
@@ -1766,7 +1819,23 @@ function claimedPriceState(place: ParkingPlace): string | null {
   if (place.free) return "free";
   if (isTariffId(place.tariff)) return `tariff:${place.tariff}`;
   const hourly = /(\d+(?:[.,]\d+)?)\s*kr\s*\/\s*tim/i.exec(place.priceText ?? "");
-  return hourly ? `kr:${hourly[1].replace(",", ".")}` : null;
+  if (hourly) return `kr:${hourly[1].replace(",", ".")}`;
+  // Källan påstår att avgift finns utan att ange belopp – det motsäger varken
+  // en taxa eller ett timpris, men det motsäger "avgiftsfri".
+  if (/^avgift enligt/i.test(place.priceText ?? "")) return "paid";
+  return null;
+}
+
+// Två prisuppgifter för samma plats får bara slås ihop om de inte motsäger
+// varandra. "Gratis" motsäger allt annat; "avgift finns" (utan belopp)
+// motsäger varken belopp eller taxa; olika belopp/taxor motsäger varandra.
+function priceClaimsConflict(first: string, second: string): boolean {
+  if (first === second) return false;
+  if (first === "free" || second === "free") return true;
+  const kindOf = (claim: string) => claim.split(":")[0];
+  if (kindOf(first) === "paid" || kindOf(second) === "paid") return false;
+  if (kindOf(first) !== kindOf(second)) return false;
+  return true;
 }
 
 function mergeDuplicateParking(first: ParkingPlace, second: ParkingPlace): ParkingPlace {
@@ -1788,10 +1857,7 @@ function mergeDuplicateParking(first: ParkingPlace, second: ParkingPlace): Parki
   // skyltningen på platsen i stället för att välja en siffra på måfå.
   const firstClaim = claimedPriceState(first);
   const secondClaim = claimedPriceState(second);
-  const comparable = firstClaim !== null && secondClaim !== null
-    && !(firstClaim.startsWith("tariff:") && secondClaim.startsWith("kr:"))
-    && !(firstClaim.startsWith("kr:") && secondClaim.startsWith("tariff:"));
-  if (comparable && firstClaim !== secondClaim) {
+  if (firstClaim !== null && secondClaim !== null && priceClaimsConflict(firstClaim, secondClaim)) {
     const noteBase = (merged.note ?? "").trim();
     return {
       ...merged,
@@ -1808,9 +1874,12 @@ function dedupeDisplayParking(places: ParkingPlace[], category: Category) {
   if (!(["all", "garage", "ev"] as Category[]).includes(category)) return places;
   const result: ParkingPlace[] = [];
   const groupedIndexes = new Map<string, number>();
-  // Garagenamn som redan finns i listan – används för att slå ihop varianter
-  // ("Parkaden", "P-hus Parkaden", "Parkaden parkeringshus, plan 3") inom 120 m.
-  const garageCandidates: { index: number; baseName: string }[] = [];
+  // Namnbas för varje namligna plats i listan – används för att slå ihop
+  // varianter oavsett källa och ordning ("Parkaden", "P-hus Parkaden",
+  // "Konserthusgaraget" i flera källor) inom 120 m (200 m mellan garage).
+  const nameCandidates: { index: number; baseName: string }[] = [];
+  const relatedNames = (first: string, second: string) =>
+    first.startsWith(second) || second.startsWith(first) || first.includes(second) || second.includes(first);
 
   places.forEach((place) => {
     const baseName = normalize(place.name)
@@ -1819,62 +1888,39 @@ function dedupeDisplayParking(places: ParkingPlace[], category: Category) {
       .replace(/[^a-z0-9]+/g, " ")
       .replace(/\s+/g, " ")
       .trim();
-    let key: string | null = null;
-    let garageBaseName: string | null = null;
-    if (place.kind === "garage" || category === "garage") {
-      garageBaseName = baseName;
-      key = `garage:${baseName.length > 3 ? baseName : `${place.lat.toFixed(3)}:${place.lng.toFixed(3)}`}`;
-    } else if ((place.evSpaces ?? 0) > 0) {
-      key = `ev:${place.lat.toFixed(4)}:${place.lng.toFixed(4)}`;
-      // En laddplats på ett garage ("Parkaden" med laddstolpar) tillhör garaget
-      // och slås ihop med det i stället för att bli en egen rad.
-      if (baseName.length >= 6) {
-        for (const candidate of garageCandidates) {
-          const other = candidate.baseName;
-          if (other.length < 6) continue;
-          const related = other.startsWith(baseName) || baseName.startsWith(other)
-            || other.includes(baseName) || baseName.includes(other);
-          if (!related) continue;
-          if (distanceKm([result[candidate.index].lat, result[candidate.index].lng], [place.lat, place.lng]) > 0.2) continue;
-          result[candidate.index] = mergeDuplicateParking(result[candidate.index], place);
-          groupedIndexes.set(key, candidate.index);
-          return;
+
+    // 1) Namnsläckning först – ordningsoberoende, så en laddplats på ett garage
+    //    och garaget slås ihop oavsett vilken källa som lästes in först.
+    if (baseName.length >= 6) {
+      for (const candidate of nameCandidates) {
+        if (!relatedNames(candidate.baseName, baseName)) continue;
+        const existing = result[candidate.index];
+        const radius = existing.kind === "garage" || place.kind === "garage" ? 0.2 : 0.12;
+        if (distanceKm([existing.lat, existing.lng], [place.lat, place.lng]) > radius) continue;
+        result[candidate.index] = mergeDuplicateParking(existing, place);
+        // Samma laddplatskoordinater ska fortsätta gruppera mot den sammanslagna posten.
+        if ((place.evSpaces ?? 0) > 0) {
+          groupedIndexes.set(`ev:${place.lat.toFixed(4)}:${place.lng.toFixed(4)}`, candidate.index);
         }
+        return;
       }
     }
 
-    if (!key) {
-      result.push(place);
+    let key: string | null = null;
+    if (place.kind === "garage" || category === "garage") {
+      key = `garage:${baseName.length > 3 ? baseName : `${place.lat.toFixed(3)}:${place.lng.toFixed(3)}`}`;
+    } else if ((place.evSpaces ?? 0) > 0) {
+      key = `ev:${place.lat.toFixed(4)}:${place.lng.toFixed(4)}`;
+    }
+
+    const existingIndex = key ? groupedIndexes.get(key) : null;
+    if (key && existingIndex != null) {
+      result[existingIndex] = mergeDuplicateParking(result[existingIndex], place);
       return;
     }
-    const existingIndex = groupedIndexes.get(key);
-    if (existingIndex == null) {
-      // Namnvarianter som bara skiljer sig i prefix/suffix men ligger nära varandra
-      // är samma garage (Regeringsgatan 55 vs 47-55, "Parkaden" + "Parkaden Mood …").
-      if (garageBaseName && garageBaseName.length >= 6) {
-        for (const candidate of garageCandidates) {
-          const other = candidate.baseName;
-          if (other.length < 6) continue;
-          const related = other.startsWith(garageBaseName) || garageBaseName.startsWith(other)
-            || other.includes(garageBaseName) || garageBaseName.includes(other);
-          if (!related) continue;
-          // 200 m: "Regeringsgatan 55" (hub) och garageentrén127 m bort är
-          // samma anläggning; skilda garagen har sällan relaterade namn.
-          if (distanceKm([result[candidate.index].lat, result[candidate.index].lng], [place.lat, place.lng]) > 0.2) continue;
-          result[candidate.index] = mergeDuplicateParking(result[candidate.index], place);
-          groupedIndexes.set(key, candidate.index);
-          garageCandidates.push({ index: candidate.index, baseName: garageBaseName });
-          return;
-        }
-      }
-      groupedIndexes.set(key, result.length);
-      if (garageBaseName && garageBaseName.length > 3) {
-        garageCandidates.push({ index: result.length, baseName: garageBaseName });
-      }
-      result.push(place);
-      return;
-    }
-    result[existingIndex] = mergeDuplicateParking(result[existingIndex], place);
+    if (key) groupedIndexes.set(key, result.length);
+    if (baseName.length >= 6) nameCandidates.push({ index: result.length, baseName });
+    result.push(place);
   });
 
   return result;
@@ -1900,10 +1946,25 @@ function collapseIdenticalEntries(places: ParkingPlace[]) {
     const isStreetRow = place.kind === "street";
     const vehicle = (place.mcSpaces ?? 0) > 0 ? "mc" : (place.disabledSpaces ?? 0) > 0 ? "dis" : "gen";
     const priceState = place.free ? "free" : place.tariff != null ? `t${place.tariff}` : `u:${normalize(place.priceText).slice(0, 24)}`;
+    // Officiella föreskrifter kan variera i citat/text mellan segment av samma
+    // gata utan att påståendet om priset ändras – gruppera dem på det faktiska
+    // prisuppgiften (claim) i stället för på råtexten, så att identiska
+    // "Reserverad p-plats rörelsehindrad"-kort på samma gata blir ett kort.
+    // Skilda belopp (taxa 2 vs taxa 3 på Holländargatan) ger olika claim och
+    // slås alltså inte ihop – Motstridiga claims fångas av mergeDuplicateParking
+    // → "Pris osäkert".
+    const isOfficialRule = place.source === "stockholm-open-data";
     const key = isStreetRow
       ? `street|${normalize(place.name)}|${streetNameOfAddress(place.address)}|${priceState}|${vehicle}`
       : `${normalize(place.name)}|${normalize(place.address)}`;
-    const radiusKm = isStreetRow ? 0.15 : 0.06;
+    // Officiella poster utan egen prisuppgift (gruppen har redan markerats
+    // "Pris osäkert" av markConflictingStreetRates) slås ihop med försiktig
+    // radie, så att Holländargatan och liknande behåller sina rader. Poster
+    // med oförändrad, identisk prisuppgift på samma gata är verkliga
+    // dubbletter (t.ex. "Reserverad p-plats rörelsehindrad" ×N på Sankt
+    // Paulsgatan) och slås ihop inom 400 m.
+    const hasOriginalRate = !/^pris osäkert/i.test(place.priceText);
+    const radiusKm = isStreetRow ? (isOfficialRule && hasOriginalRate ? 0.4 : 0.15) : 0.06;
     const candidates = seenIndexes.get(key);
     if (candidates) {
       for (const index of candidates) {
@@ -2074,12 +2135,12 @@ function App() {
   const [searchLocations, setSearchLocations] = useState<SearchLocation[]>([]);
   const [searching, setSearching] = useState(false);
   const [areaLoading, setAreaLoading] = useState(false);
+  const [warmLoading, setWarmLoading] = useState(false);
+  // Startdatan (infartsparkeringar + förpaketerad OSM) hämtas i bakgrunden.
+  // Räknaren visar "Hämtar" tills den är klar, så att antalet platser inte
+  // ändras under användarens ögon efter att siffran redan visats.
+  const [bootLoading, setBootLoading] = useState(true);
   const [selectedParking, setSelectedParking] = useState<ParkingPlace | null>(null);
-  // Avståndet fryses när platsen väljs. Kartan flyttas till platsen samtidigt, och
-  // utan snapshotet visade kortet avstånd från den nya kartmitten i stället för från
-  // samma punkt som listraden räknade från.
-  const [selectedParkingDistance, setSelectedParkingDistance] = useState<number | null>(null);
-  const lastSelectedParkingIdRef = useRef<string | null>(null);
   const [selectedZone, setSelectedZone] = useState<TariffId | null>(null);
   const [userPosition, setUserPosition] = useState<LatLng | null>(null);
   const [searchPosition, setSearchPosition] = useState<LatLng | null>(null);
@@ -2570,10 +2631,46 @@ function App() {
     }
   }, []);
 
+  // All data hämtas en gång i början och räknaren väntar in hela mängden.
+  // Då är header-antal, listantal, kartans urval och antalet efter Alla-återställning
+  // samma mängd i varje läge – inga senare bakgrundshämtningar ändrar siffran.
+  // Kritiska steg körs i serie med engångsretry: importerat utbud och
+  // Stockholmsstad-reglerna måste vara på plats när "Hämtar" försvinner.
   useEffect(() => {
-    void fetchApiParking();
-    void fetchBundledOsmParking();
-  }, [fetchApiParking, fetchBundledOsmParking]);
+    let alive = true;
+    void (async () => {
+      try {
+        await Promise.allSettled([fetchApiParking(), fetchBundledOsmParking()]);
+        const ruleList: OfficialRule[] = ["ptillaten", "prorelsehindrad", "pmotorcykel"];
+        let loadedRules = 0;
+        for (let attempt = 0; attempt < 3 && loadedRules < ruleList.length; attempt++) {
+          if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 700));
+          loadedRules = await fetchAllOfficialRuleParking(ruleList);
+        }
+        // Laddarkerasfasen körs en gång till om något hämtningsteg fallerar
+        // (anbindningsfel) – annars kan en senare filterklick fylla på mängden
+        // och kortotalen skilja sig mellan Alla och Alla-återställning.
+        const chargerPhase = () =>
+          Promise.allSettled([
+            fetchGlobalOsmParking("garage"),
+            fetchGlobalOsmParking("free"),
+            fetchEvCharging(),
+            fetchOcmCharging(),
+            fetchNobilCharging(),
+          ]);
+        let chargerResults = await chargerPhase();
+        if (chargerResults.some((result) => result.status === "rejected")) {
+          await new Promise((resolve) => setTimeout(resolve, 700));
+          chargerResults = await chargerPhase();
+        }
+      } finally {
+        if (alive) setBootLoading(false);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [fetchAllOfficialRuleParking, fetchApiParking, fetchBundledOsmParking, fetchEvCharging, fetchGlobalOsmParking, fetchNobilCharging, fetchOcmCharging]);
 
   useEffect(() => {
     const handleOnline = () => {
@@ -3131,7 +3228,7 @@ function App() {
       // Ingen framgångs-toast med antal källposter – räkningen i listan är den
       // enda ärliga siffran och en gammal notis får inte stå kvar över listan.
       await Promise.all(tasks);
-      if (wantApi) void fetchApiParking();
+      if (wantApi) tasks.push(fetchApiParking().then(() => 0));
     } catch {
       const label = filters.length === 0 ? categoryLabel("all") : filters.map((filter) => categoryLabel(filter)).join(" + ");
       showNotice(`All data för ${label.toLowerCase()} kunde inte hämtas just nu. Sparad data visas.`);
@@ -3225,18 +3322,6 @@ function App() {
       .sort((first, second) => first.relevance - second.relevance || first.distance - second.distance)
       .map(({ place, distance }) => ({ place, distance }));
   }, [filteredParking, focusPosition, query]);
-
-  useEffect(() => {
-    if (!selectedParking) {
-      lastSelectedParkingIdRef.current = null;
-      setSelectedParkingDistance(null);
-      return;
-    }
-    // Bara när en ny plats väljs – kartans flygning ska inte ändra avståndet i kortet.
-    if (lastSelectedParkingIdRef.current === selectedParking.id) return;
-    lastSelectedParkingIdRef.current = selectedParking.id;
-    setSelectedParkingDistance(distanceKm(focusPosition, [selectedParking.lat, selectedParking.lng]));
-  }, [focusPosition, selectedParking]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -3471,9 +3556,13 @@ function App() {
     const value = query.trim();
     if (!searchFocused || !online || value.length < 3 || searchMatches.length > 0) return;
     if (/^taxa\s*[1-5]$/.test(normalize(value))) return;
-    // Gatusökningar behöver föreskrifterna – ladda dem i bakgrunden medan vi
-    // väntar på adressuppslaget, så listan fylls när data kommer in.
-    void fetchAllOfficialRuleParking(["ptillaten"]).catch(() => {});
+    // Gatusökningar behöver föreskrifterna – ladda dem medan vi väntar på
+    // adressuppslaget. "Hämtar"-signalen håller kortotalen låst tills data
+    // är på plats, så att antalet aldrig ändras tyst bakom användaren.
+    setWarmLoading(true);
+    void fetchAllOfficialRuleParking(["ptillaten"])
+      .catch(() => {})
+      .finally(() => setWarmLoading(false));
     const timer = window.setTimeout(() => { void geocodeSearchLocations(value, true); }, 550);
     return () => window.clearTimeout(timer);
   }, [fetchAllOfficialRuleParking, geocodeSearchLocations, online, query, searchFocused, searchMatches.length]);
@@ -3531,9 +3620,13 @@ function App() {
     }
 
     // Fritextsökning kan slå mot gatuföreskrifterna, som inte hämtas förrän
-    // något filter väljs. Ladda dem i bakgrunden så att "Holländargatan" inte
-    // får noll träffar på en färsk start (skyddas av loadedGlobalRulesRef).
-    void fetchAllOfficialRuleParking(["ptillaten"]).catch(() => {});
+    // något filter väljs. Ladda dem med "Hämtar"-signalen så att "Holländargatan"
+    // inte får noll träffar på en färsk start och kortotalen inte ändras i smyg
+    // (skyddas av loadedGlobalRulesRef).
+    setWarmLoading(true);
+    void fetchAllOfficialRuleParking(["ptillaten"])
+      .catch(() => {})
+      .finally(() => setWarmLoading(false));
 
     // Filterord + plats i samma sökning ("Gratis Sveavägen", "Garage Vasastaden",
     // "Gratis nu") – filtret tillämpas och resten söks som text. Påhittas inget
@@ -4452,7 +4545,9 @@ function App() {
   }, [evActive, resultSort]);
 
   const sortedResults = useMemo(() => {
-    if (resultSort === "distance") return searchMatches;
+    // Avståndssortering måste faktiskt sortera på avstånd stigande – även när
+    // sökningen rangordnade träffarna efter relevans (Holländargatan:20,200,50 …).
+    if (resultSort === "distance") return [...searchMatches].sort((first, second) => first.distance - second.distance);
     if (resultSort === "power") {
       return [...searchMatches].sort((first, second) => evMaxPower(second.place) - evMaxPower(first.place) || first.distance - second.distance);
     }
@@ -4721,7 +4816,7 @@ function App() {
                 <span>{`${limitToArea && areaScope ? `${filterLabel} i kartvyn` : activeFilters.length === 1 && typeof activeFilters[0] === "number" ? (query ? "Sökresultat" : filterLabel) : `${filterLabel} i Stockholmsområdet`}${selectedArea !== "all" ? ` · ${selectedArea}` : ""}`}</span>
                 <button type="button" onClick={() => void loadCurrentMapView()} disabled={areaLoading || !online} title="Hämta parkeringsdata i aktuell kartvy">
                   <RefreshCw size={14} className={areaLoading ? "spin" : ""} />
-                  {areaLoading ? "Hämtar" : `${sortedResults.length} platser`}
+                  {areaLoading || bootLoading || warmLoading ? "Hämtar" : `${sortedResults.length} platser`}
                 </button>
               </div>
 
@@ -4774,6 +4869,7 @@ function App() {
                     type="button"
                     key={place.id}
                     className={`parking-result ${selectedParking?.id === place.id ? "selected" : ""}`}
+                    data-kind={place.kind}
                     onClick={() => showParking(place)}
                     initial={{ opacity: 0, x: -10 }}
                     animate={{ opacity: 1, x: 0 }}
@@ -4795,7 +4891,7 @@ function App() {
                   </motion.button>
                   );
                 })}
-                {hiddenResultCount > 0 && (
+                {hiddenResultCount > 0 && !areaLoading && !bootLoading && !warmLoading && (
                   <button
                     type="button"
                     className="show-more-results"
@@ -4822,7 +4918,7 @@ function App() {
             <button type="button" onClick={() => setInfoOpen(true)}>Läs mer</button>
             {/* På de minsta skärmarna (≤360 px) flyttas "Visa fler" hit ur den
                 scrollbara listan, så att sista kortet kan bli helt synligt. */}
-            {hiddenResultCount > 0 && (
+            {hiddenResultCount > 0 && !areaLoading && !bootLoading && !warmLoading && (
               <button
                 type="button"
                 className="show-more-results show-more-foot"
@@ -4906,7 +5002,9 @@ function App() {
             </div>
             <div className="place-facts">
               <div className="place-fact"><small>Pris</small><strong>{selectedParking.free ? "Avgiftsfri" : isFreeNow(selectedParking, priceNowByTariff) ? "Gratis nu" : placeTariffLabel(selectedParking)}</strong></div>
-              <div className="place-fact"><small>Avstånd</small><strong>{formatDistance(selectedParkingDistance ?? distanceKm(focusPosition, [selectedParking.lat, selectedParking.lng]))}</strong></div>
+              {/* Samma uttryck som kortets avstånd (searchMatches) – kort och detalj
+                  kan aldrig visa olika siffra. */}
+              <div className="place-fact"><small>Avstånd</small><strong>{formatDistance(distanceKm(focusPosition, [selectedParking.lat, selectedParking.lng]))}</strong></div>
               {selectedParking.spaces ? <div className="place-fact"><small>Platser</small><strong>{selectedParking.spaces}</strong></div> : null}
               {(selectedParking.disabledSpaces ?? 0) > 0 ? <div className="place-fact"><small>Handikapp</small><strong>{`${selectedParking.disabledSpaces} ${selectedParking.disabledSpaces !== 1 ? "platser" : "plats"}`}</strong></div> : null}
               {(selectedParking.mcSpaces ?? 0) > 0 ? <div className="place-fact"><small>MC</small><strong>{`${selectedParking.mcSpaces} ${selectedParking.mcSpaces !== 1 ? "platser" : "plats"}`}</strong></div> : null}
