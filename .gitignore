@@ -39,3 +39,4 @@ release/
 *.apk
 testsprite_tests/tmp/
 testsprite_tests/tmp/config.json
+harness-tmp/

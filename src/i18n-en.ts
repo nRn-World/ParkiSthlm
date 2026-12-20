@@ -501,4 +501,10 @@ export const EN: Record<string, string> = {
   "Reserverad p-plats motorcykel boende": "Reserved motorcycle space, residents",
   "Reserverad p-plats motorcykel": "Reserved motorcycle space",
   "Reserverad p-plats rörelsehindrad": "Reserved space, disabled permit",
+  "från din position": "from your location",
+  "från sökplatsen": "from the searched place",
+  "från kartans mitt": "from the map centre",
+  "P-avgift": "Parking fee",
+  "Prisperioder": "Rate periods",
+  "Visa reglerna för den här taxan": "Show the rules for this tariff",
 };
