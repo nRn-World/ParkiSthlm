@@ -1,6 +1,8 @@
 export type LatLng = [number, number];
 export type TariffId = 1 | 2 | 3 | 4 | 5;
-export type ParkingKind = "garage" | "street" | "surface";
+// "charger" = ren laddplats utan egen parkeringsyta (laddstation, OCM/NOBIL-post).
+// Den hör hemma i Elbil-filter men aldrig i Gata- eller Garage-filter.
+export type ParkingKind = "garage" | "street" | "surface" | "charger";
 
 export type ParkingPlace = {
   id: string;
