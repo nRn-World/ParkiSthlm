@@ -393,9 +393,11 @@ a:focus-visible {
 }
 
 .tariff-filter {
-  /* Taxorpanelen får inte tryuta ner fotknappen/knapparna – den scrollar själv. */
+  /* Taxorpanelen får inte tryuta ner fotknappen/knapparna – den scrollar själv.
+     Höjden rymmer hela kalkylatorn utan halvklippta Från/Till-fält. */
   flex: 0 1 auto;
-  max-height: 34dvh;
+  max-height: min(42dvh, 352px);
+  overscroll-behavior: contain;
   overflow-x: hidden;
   overflow-y: auto;
   border-bottom: 1px solid #e5ebe9;
@@ -410,7 +412,7 @@ a:focus-visible {
 }
 
 .filter-heading {
-  padding: 11px 15px 8px;
+  padding: 8px 15px 6px;
   color: #52616d;
   font-size: 10.5px;
   font-weight: 770;
@@ -429,7 +431,7 @@ a:focus-visible {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   gap: 5px;
-  padding: 0 12px 9px;
+  padding: 0 12px 6px;
 }
 
 .tariff-grid button {
@@ -438,7 +440,7 @@ a:focus-visible {
   flex-direction: column;
   align-items: center;
   gap: 5px;
-  padding: 7px 2px 6px;
+  padding: 5px 2px 5px;
   border: 1px solid #dfe7e5;
   border-radius: 10px;
   background: #fff;
@@ -509,8 +511,8 @@ a:focus-visible {
 
 .resident-filter,
 .area-filter {
-  margin: 0 12px 10px;
-  padding: 10px 11px;
+  margin: 0 12px 8px;
+  padding: 7px 10px;
   border: 1px solid #dbe4e2;
   border-radius: 11px;
   background: #fff;
@@ -549,8 +551,8 @@ a:focus-visible {
 }
 
 .fee-calculator {
-  margin: 0 12px 12px;
-  padding-bottom: 10px;
+  margin: 0 12px 10px;
+  padding-bottom: 8px;
   border: 1px solid #dbe4e2;
   border-radius: 12px;
   background: #fff;
@@ -4947,4 +4949,98 @@ a:focus-visible {
   .map-panel .ev-advanced {
     padding-bottom: 0;
   }
+}
+
+/* Avståndsreferens i detaljen ("från kartans mitt") och svensk tidsrad i kalkylatorn. */
+.fact-ref {
+  display: block;
+  margin-top: 2px;
+  color: #91a0a7;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.calculator-range {
+  padding: 2px 12px 4px;
+  margin: 0;
+  color: #52616d;
+  font-size: 10.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Uppfällning av prisperioder: Från/Till-fälten syns alltid utan panelscroll. */
+.calc-details {
+  margin: 4px 12px 8px;
+}
+
+.calc-details summary {
+  color: #52616d;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  list-style: none;
+}
+
+.calc-details summary::before {
+  content: "▸ ";
+  color: #91a0a7;
+}
+
+.calc-details[open] summary::before {
+  content: "▾ ";
+}
+
+.calc-details ul.calculator-segments {
+  padding: 4px 0 0;
+}
+
+/* Taxorpanelen komprimit så Från/Till-fälten syns helt utan panelscroll,
+   utan att listan får fewer cards than before: shorter paddings only. */
+.tariff-filter .filter-heading {
+  padding: 6px 15px 5px;
+}
+
+.tariff-filter .tariff-number {
+  width: 20px;
+  height: 20px;
+  font-size: 10.5px;
+}
+
+.tariff-filter .area-filter {
+  margin: 0 12px 6px;
+  padding: 6px 10px;
+}
+
+.tariff-filter .street-toggle {
+  height: 30px;
+  margin-bottom: 8px;
+}
+
+.tariff-filter .fee-calculator {
+  margin: 0 12px 8px;
+  padding-bottom: 6px;
+}
+
+.tariff-filter .calculator-inputs {
+  gap: 6px;
+  padding: 0 10px;
+}
+
+.tariff-filter .calculator-inputs select,
+.tariff-filter .calculator-inputs input {
+  min-height: 34px;
+}
+
+.tariff-filter .calculator-total {
+  margin: 6px 12px 2px;
+}
+
+.tariff-filter .calculator-range {
+  padding: 1px 12px 2px;
+  font-size: 10px;
+}
+
+.tariff-filter .calculator-inputs input[type="text"] {
+  letter-spacing: 0.02em;
 }

@@ -1,6 +1,7 @@
 // Språkstöd: appens källtexter är svenska. På engelska översätts texten i gränssnittet i
 // efterhand (ordlista + mönster), så att appens logik och sökord inte påverkas.
-// Byte av språk laddar om sidan, så svenska läget kostar ingenting.
+// Språkbytes utan omladdning: originaltexten finns kvar i en källa per nod, så
+// översättningen kan slås in och ut utan att filter, scroll och kartläge nollställs.
 import { EN } from "./i18n-en";
 
 export type Lang = "sv" | "en";
@@ -22,17 +23,28 @@ function detectLang(): Lang {
   return "en";
 }
 
-export const lang: Lang = detectLang();
-export const isEnglish = lang === "en";
-export const LOCALE = isEnglish ? "en-GB" : "sv-SE";
+let currentLang: Lang = detectLang();
+
+/**Aktivt språk – läs via funktionen så att ett byte utan omladdning syns i render.*/
+export function getLang(): Lang { return currentLang; }
+export function isEnglishNow(): boolean { return currentLang === "en"; }
+export function getLocale(): string { return currentLang === "en" ? "en-GB" : "sv-SE"; }
+/** Datum och klockslag alltid i svensk form (2026-12-20 16:10), även på engelska. */
+export const SV_LOCALE = "sv-SE";
 
 export function setLang(next: Lang) {
+  if (next === currentLang) return;
   try {
     localStorage.setItem(STORAGE_KEY, next);
   } catch {
     // Ingen lagring tillgänglig – valet gäller då bara till nästa start.
   }
-  window.location.reload();
+  currentLang = next;
+  if (typeof document === "undefined") return;
+  document.documentElement.lang = next;
+  // Byt alla noder tillbaka till sitt ursprungspråk och översätt på nytt där det behövs.
+  retranslateDocument();
+  window.dispatchEvent(new Event("parksthlm-lang"));
 }
 
 const normalize = (value: string) => value.replace(/\s+/g, " ").trim();
@@ -134,14 +146,30 @@ const PATTERNS: Pattern[] = [
   [/^(.+)-app(?:en)?$/, (m) => `${m[1]} app`],
   [/^Gatuparkering i taxeområde (\d+)\.(?: (.+))?$/, (m) => `Street parking in tariff zone ${m[1]}.${m[2] ? ` ${sub(m[2])}` : ""}`],
   [/^(.+) just nu$/, (m) => `${sub(m[1])} now`],
+  [/^Pris osäkert – gratisuppgift mot taxa (\d+)$/, (m) => `Price uncertain — free claim vs tariff ${m[1]}`],
+  [/^Källan uppger gratis, men platsen ligger i taxeområde (\d+) med avgift – skylten på platsen gäller\.?$/, (m) => `The source claims free parking, but the spot lies in fee zone ${m[1]} – the sign on site applies.`],
+  [/^(\d+(?:[.,]\d+)?) kr\/(\d+) min$/, (m) => `${m[1]} SEK per ${m[2]} min`],
+  [/^(\d+(?:[.,]\d+)?) kr per (\d+) min$/, (m) => `${m[1]} SEK per ${m[2]} min`],
+  [/^Enligt OpenStreetMap: (.+)$/, (m) => `According to OpenStreetMap: ${sub(m[1])}`],
+  [/^Taxa (\d+) – just nu gratis$/, (m) => `Tariff ${m[1]} – free right now`],
+  [/^Källan uppger gratis, men platsen ligger i taxeområde (\d+) med avgift – skylten på platsen gäller\.?$/, (m) => `The source claims free parking, but the spot lies in fee zone ${m[1]} – the sign on site applies.`],
 ];
 
 // Föreskriftstexter från stadens öppna data (t.ex. "Alla dagar 00:00-24:00") översätts ordvis.
 const WORDS: [RegExp, string][] = [
-  [/Alla dagar/g, "All days"], [/Vardagar/g, "Weekdays"], [/vardagar/g, "weekdays"],
-  [/Lördagar/g, "Saturdays"], [/lördagar/g, "Saturdays"], [/Söndagar/g, "Sundays"], [/söndagar/g, "Sundays"],
-  [/helgdagar/g, "public holidays"], [/Helgdagar/g, "Public holidays"], [/dag före helgdag/g, "day before a public holiday"],
-  [/övrig tid/g, "other times"], [/dygnet runt/g, "around the clock"], [/och/g, "and"],
+  [/\bAlla dagar\b/g, "All days"], [/\bVardagar\b/g, "Weekdays"], [/\bvardagar\b/g, "weekdays"],
+  [/\bLördagar\b/g, "Saturdays"], [/\blördagar\b/g, "Saturdays"], [/\bSöndagar\b/g, "Sundays"], [/\bsöndagar\b/g, "Sundays"],
+  [/\bhelgdagar\b/g, "public holidays"], [/\bHelgdagar\b/g, "Public holidays"], [/\bdag före helgdag\b/g, "day before a public holiday"],
+  [/\bövrig tid\b/g, "other times"], [/\bdygnet runt\b/g, "around the clock"], [/\boch\b/g, "and"],
+  [/\bboende\b/g, "residents"], [/\bBoende\b/g, "Residents"],
+  [/\bendast\b/g, "only"], [/\bEndast\b/g, "Only"],
+  [/\bP-avgift\b/g, "parking fee"], [/\bavgiftsfri\b/g, "free of charge"], [/\bAvgiftsfri\b/g, "Free of charge"],
+  [/\breserverad\b/g, "reserved"], [/\bReserverad\b/g, "Reserved"],
+  [/\bgatuparkering\b/g, "street parking"], [/\bGatuparkering\b/g, "Street parking"],
+  [/\bmarkparkering\b/g, "surface parking"], [/\bMarkparkering\b/g, "Surface parking"],
+  [/\bmåndag\b/g, "Monday"], [/\btisdag\b/g, "Tuesday"], [/\bonsdag\b/g, "Wednesday"],
+  [/\btorsdag\b/g, "Thursday"], [/\bfredag\b/g, "Friday"], [/\blördag\b/g, "Saturday"], [/\bsöndag\b/g, "Sunday"],
+  [/\bmån\b/g, "Mon"], [/\btis\b/g, "Tue"], [/\bons\b/g, "Wed"], [/\btor\b/g, "Thu"], [/\bfre\b/g, "Fri"],
 ];
 const wordwise = (value: string) => WORDS.reduce((text, [pattern, to]) => text.replace(pattern, to), value);
 
@@ -176,13 +204,13 @@ function translateCore(core: string): string {
       result = parts.map((part) => translateCore(part)).join(" ");
     }
   }
-  if (result === undefined && /\d/.test(core)) result = wordwise(core);
+  if (result === undefined) result = wordwise(core);
   return post(result ?? core);
 }
 
 /** Översätter en svensk text till valt språk (svenska returneras oförändrad). */
 export function tr(source: string): string {
-  if (!isEnglish || !source) return source;
+  if (currentLang !== "en" || !source) return source;
   const match = /^(\s*)([\s\S]*?)(\s*)$/.exec(source);
   if (!match) return source;
   const core = normalize(match[2]);
@@ -202,9 +230,15 @@ function translateText(node: Text) {
   if (!parent || SKIP_TAGS.has(parent.tagName) || parent.closest("[translate='no']")) return;
   const current = node.data;
   const known = textState.get(node);
+  if (currentLang !== "en") {
+    // Svenska läget: återställ översatta noder till sin originaltext.
+    if (known && known.shown === current && known.source !== current) node.data = known.source;
+    return;
+  }
   if (known && known.shown === current) return;
-  const translated = tr(current);
-  textState.set(node, { source: current, shown: translated });
+  const source = known && known.shown === current ? known.source : current;
+  const translated = tr(source);
+  textState.set(node, { source, shown: translated });
   if (translated !== current) node.data = translated;
 }
 
@@ -216,9 +250,14 @@ function translateAttributes(element: Element) {
     let states = attrState.get(element);
     if (!states) attrState.set(element, (states = new Map()));
     const known = states.get(attribute);
+    if (currentLang !== "en") {
+      if (known && known.shown === value && known.source !== value) element.setAttribute(attribute, known.source);
+      continue;
+    }
     if (known && known.shown === value) continue;
-    const translated = tr(value);
-    states.set(attribute, { source: value, shown: translated });
+    const source = known && known.shown === value ? known.source : value;
+    const translated = tr(source);
+    states.set(attribute, { source, shown: translated });
     if (translated !== value) element.setAttribute(attribute, translated);
   }
 }
@@ -241,12 +280,22 @@ function translateTree(root: Node) {
   }
 }
 
-/** Startar översättningen av gränssnittet (görs bara när språket är engelska). */
-export function startTranslator() {
-  if (!isEnglish || typeof document === "undefined") return;
-  document.documentElement.lang = "en";
-  document.title = tr(document.title);
+/** Går igenom hela dokumentet och tillämpar aktivt språk (används vid språkbyte). */
+function retranslateDocument() {
+  if (typeof document === "undefined") return;
+  document.title = currentLang === "en" ? tr(titleSource ?? document.title) : (titleSource ?? document.title);
   translateTree(document.body);
+}
+
+let titleSource: string | null = null;
+
+/** Startar översättningen av gränssnittet; observerar alltid så att språkbyte går utan omladdning. */
+export function startTranslator() {
+  if (typeof document === "undefined") return;
+  document.documentElement.lang = currentLang;
+  titleSource = document.title;
+  if (currentLang === "en") document.title = tr(titleSource);
+  if (currentLang === "en") translateTree(document.body);
   const observer = new MutationObserver((records) => {
     for (const record of records) {
       if (record.type === "childList") record.addedNodes.forEach((added) => translateTree(added));
