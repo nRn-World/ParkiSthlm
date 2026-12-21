@@ -154,6 +154,7 @@ const PATTERNS: Pattern[] = [
   [/^(\d+(?:[.,]\d+)?) kr per (\d+) min$/, (m) => `${m[1]} SEK per ${m[2]} min`],
   [/^Enligt OpenStreetMap: (.+)$/, (m) => `According to OpenStreetMap: ${sub(m[1])}`],
   [/^Taxa (\d+) – just nu gratis$/, (m) => `Tariff ${m[1]} – free right now`],
+  [/^Taxa (\d+) gäller för gatuparkeringen runtom – garaget har en egen avgift som källan inte uppger\.$/, (m) => `Tariff ${m[1]} applies to the street parking around it – the garage has its own fee, which the source does not state.`],
   // Kombinerade etiketter ("Gata + Elbil", "Parkeringsgarage · Laddplats",
   // "Avstånd från kartans mitt") sätts ihop av delarna – annars blir det
   // kvar svenskt i engelska läget varje gång två översatta ord fogas ihop.
