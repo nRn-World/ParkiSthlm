@@ -59,6 +59,8 @@ const onto = (road?: string) => (road ? ` onto ${road}` : "");
 // Delar av texten som är kategorinamn (lägre skiftläge i meddelanden).
 const lower = (value: string) => translateCore(cap(value)).toLowerCase();
 const sub = (value: string) => translateCore(value);
+// "garage + elbil" (gemener i ett meddelande) ska bli "Garage + EV", inte stå kvar.
+const subci = (value: string) => translateCore(/^[a-zà-ö]/.test(value) ? cap(value) : value);
 
 type Pattern = [RegExp, (m: RegExpExecArray) => string];
 const PATTERNS: Pattern[] = [
@@ -152,6 +154,12 @@ const PATTERNS: Pattern[] = [
   [/^(\d+(?:[.,]\d+)?) kr per (\d+) min$/, (m) => `${m[1]} SEK per ${m[2]} min`],
   [/^Enligt OpenStreetMap: (.+)$/, (m) => `According to OpenStreetMap: ${sub(m[1])}`],
   [/^Taxa (\d+) – just nu gratis$/, (m) => `Tariff ${m[1]} – free right now`],
+  // Kombinerade etiketter ("Gata + Elbil", "Parkeringsgarage · Laddplats",
+  // "Avstånd från kartans mitt") sätts ihop av delarna – annars blir det
+  // kvar svenskt i engelska läget varje gång två översatta ord fogas ihop.
+  [/^(.+?) \+ (.+)$/, (m) => `${subci(m[1])} + ${subci(m[2])}`],
+  [/^(.+?) · (.+)$/, (m) => `${subci(m[1])} · ${subci(m[2])}`],
+  [/^(.+?) (från kartans mitt|från sökplatsen|från din position)$/, (m) => `${subci(m[1])} ${sub(m[2])}`],
   [/^Källan uppger gratis, men platsen ligger i taxeområde (\d+) med avgift – skylten på platsen gäller\.?$/, (m) => `The source claims free parking, but the spot lies in fee zone ${m[1]} – the sign on site applies.`],
 ];
 

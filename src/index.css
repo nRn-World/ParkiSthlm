@@ -393,6 +393,8 @@ a:focus-visible {
 }
 
 .tariff-filter {
+  position: relative;
+
   /* Taxorpanelen får inte tryuta ner fotknappen/knapparna – den scrollar själv.
      Höjden rymmer hela kalkylatorn utan halvklippta Från/Till-fält. */
   flex: 0 1 auto;
@@ -410,6 +412,10 @@ a:focus-visible {
   align-items: center;
   justify-content: space-between;
 }
+
+
+
+
 
 .filter-heading {
   padding: 8px 15px 6px;
@@ -573,9 +579,7 @@ a:focus-visible {
   font-weight: 750;
 }
 
-.calculator-inputs label:last-child {
-  grid-column: 1 / -1;
-}
+/* Från och Till står sida vid sida; Taxa har flyttat ner i raden med svar. */
 
 .calculator-total {
   margin: 10px 12px 4px;
@@ -811,6 +815,19 @@ a:focus-visible {
 
 .result-distance svg {
   color: #1266ee;
+}
+
+/* Avståndsreferensen ska stå utskrivet på kortet, inte bara i en tooltip. */
+.dist-ref {
+  color: #8494a0;
+  font-size: 9px;
+  font-weight: 640;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.dark .dist-ref {
+  color: #7d8d9b;
 }
 
 /* Sorteringen använder samma språk som snabbfiltren så att panelen känns enhetlig. */
@@ -5043,4 +5060,412 @@ a:focus-visible {
 
 .tariff-filter .calculator-inputs input[type="text"] {
   letter-spacing: 0.02em;
+}
+
+@media (min-width: 1000px) {
+  .tariff-filter {
+    max-height: min(32dvh, 292px);
+  }
+
+  /* Inget i panelen får klippas: rubrik, taxor, område och kalkylator ryms
+     utan intern scroll, och listan får resten av höjden. */
+  .tariff-filter > .filter-heading {
+    padding: 4px 13px 2px;
+  }
+
+  .tariff-grid {
+    gap: 4px;
+    padding: 0 12px 4px;
+  }
+
+  .tariff-grid button {
+    padding: 3px 2px;
+    gap: 2px;
+  }
+
+  .tariff-grid button > span:last-child {
+    gap: 1px;
+  }
+
+  .area-filter {
+    margin-bottom: 4px;
+  }
+
+  .tariff-filter .fee-calculator {
+    margin-bottom: 4px;
+    padding-bottom: 4px;
+  }
+
+  .calculator-note {
+    font-size: 8.5px;
+    line-height: 1.3;
+  }
+
+  /* Korten får vara lite tätare på bred skärm – panelen får inte äta listan. */
+  .parking-result {
+    min-height: 64px;
+    padding: 6px 8px;
+  }
+
+  .list-toggle {
+    margin-bottom: 6px;
+  }
+
+  .results-sort {
+    padding-bottom: 6px;
+  }
+
+  .tariff-filter > .street-toggle {
+    display: none;
+  }
+
+  .filter-heading {
+    padding: 6px 13px 4px;
+  }
+
+  /* Område på samma rad som etiketten – spelar samma roll som chippens rad. */
+  .area-filter {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 12px 5px;
+    padding: 3px 8px;
+  }
+
+  .area-filter > span {
+    flex: 0 0 auto;
+  }
+
+  .area-filter select {
+    flex: 1 1 auto;
+    min-height: 32px;
+  }
+
+  .calculator-inputs {
+    gap: 6px;
+    padding: 0 10px;
+  }
+
+  .calculator-inputs input,
+  .calculator-inputs select,
+  .area-filter select {
+    min-height: 32px;
+    font-size: 10.5px;
+  }
+
+  .fee-calculator {
+    margin-bottom: 6px;
+    padding-bottom: 6px;
+  }
+
+  /* Period och svar på samma rad – calc: resultatet ska synas utan panelscroll. */
+  .calculator-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 4px 10px;
+    padding: 2px 10px 0;
+  }
+
+  .calc-tariff {
+    display: grid;
+    gap: 4px;
+    color: #40525f;
+    font-size: 10px;
+    font-weight: 750;
+  }
+
+  .calculator-summary .calculator-range,
+  .calculator-summary .calculator-total,
+  .calculator-summary .calculator-error {
+    margin: 0;
+    padding: 0 0 7px;
+    white-space: nowrap;
+  }
+
+  .tariff-grid {
+    padding-bottom: 5px;
+  }
+
+  .tariff-grid button {
+    padding: 4px 2px;
+    gap: 3px;
+  }
+
+  .calculator-range {
+    display: inline-block;
+    padding: 6px 0 0 10px;
+  }
+
+  .calculator-total {
+    display: inline-block;
+    margin: 6px 10px 0 6px;
+  }
+
+  .calc-details {
+    margin: 3px 12px 5px;
+  }
+
+  .calculator-note {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    font-size: 9px;
+    line-height: 1.35;
+  }
+
+  .fee-calculator {
+    margin-bottom: 8px;
+  }
+}
+
+.tariff-filter .taxor-details-toggle {
+  display: none;
+}
+
+/* ---- Mobil (≤999 px): Taxor-panelen ska inte klämma listan ----
+   Rapporten: på 320–390 px trycktes panelen ihop till en glipa där Från/Till
+   och "Beräknad avgift" låg utanför den synliga ytan medan listan nästan
+   försvann. Panelen får därför måttet av kalkylatorn (ingen intern scroll)
+   och listan får resten. Samma komprimering som på desktop: en rad taxor,
+   område på en rad, period och svar på samma rad. Gatu-venjen finns redan
+   som chip i raden ovan, noten ryms i "Prisperioder". */
+@media (max-width: 999px) {
+  .tariff-filter {
+    flex: 0 0 auto;
+    max-height: min(42dvh, 268px);
+    overflow-y: auto;
+    padding-bottom: 2px;
+  }
+
+  .tariff-filter > .filter-heading,
+  .fee-calculator > .filter-heading {
+    padding: 4px 12px 2px;
+    font-size: 10.5px;
+  }
+
+  .tariff-grid {
+    display: flex;
+    gap: 4px;
+    padding: 0 10px 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .tariff-grid::-webkit-scrollbar {
+    display: none;
+  }
+
+  .tariff-grid button {
+    flex: 1 0 auto;
+    min-width: 88px;
+    gap: 3px;
+    padding: 3px 6px;
+  }
+
+  .area-filter {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 10px 4px;
+    padding: 3px 8px;
+  }
+
+  .area-filter > span {
+    flex: 0 0 auto;
+  }
+
+  .area-filter select {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 34px;
+    font-size: 11px;
+  }
+
+  .tariff-filter > .street-toggle {
+    display: none;
+  }
+
+  /* Ihopfälld panel: taxorna och svaret "Beräknad avgift" står kvar, fälten
+     under "Tid och område" tar inte listans höjd i anspråk. */
+  .tariff-filter .taxor-details-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    margin: 0 10px 6px;
+    padding: 0 10px;
+    border: 1px solid #dbe4e2;
+    border-radius: 10px;
+    background: #fff;
+    color: #40525f;
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  .tariff-filter.compact > .filter-heading,
+  .tariff-filter.compact > .area-filter,
+  .tariff-filter.compact > .resident-filter,
+  .tariff-filter.compact .calculator-inputs,
+  .tariff-filter.compact .calc-details {
+    display: none;
+  }
+
+  .fee-calculator {
+    margin: 0 10px 4px;
+    padding-bottom: 2px;
+  }
+
+  .calculator-inputs {
+    gap: 6px;
+    padding: 0 10px;
+  }
+
+  .calculator-inputs input,
+  .calculator-inputs select {
+    min-height: 34px;
+    font-size: 11px;
+  }
+
+  .calculator-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 2px 8px;
+    padding: 2px 10px 0;
+  }
+
+  .calc-tariff {
+    display: grid;
+    gap: 2px;
+    font-size: 10px;
+  }
+
+  .calculator-summary .calculator-range,
+  .calculator-summary .calculator-total,
+  .calculator-summary .calculator-error {
+    margin: 0;
+    padding: 0 0 5px;
+    font-size: 10.5px;
+  }
+
+  .calculator-note {
+    display: none;
+  }
+
+  .calc-details {
+    margin: 2px 10px 6px;
+  }
+
+  .map-panel.panel-open {
+    max-height: calc(100dvh - 48px);
+  }
+
+  .result-list,
+  .map-panel.panel-open .result-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    scroll-padding-block: 8px;
+  }
+
+  /* Smal telefon: expandern läggs ovanpå taxoraden så att panelen blir en
+     rad taxor + en rad svar. Då ryms kalkylatorns resultat OCH fyra hela
+     kort även på 320×568 – annars får man offra det ena mot det andra. */
+  .tariff-filter.compact .taxor-details-toggle {
+    position: absolute;
+    top: 7px;
+    right: 8px;
+    z-index: 3;
+    min-height: 28px;
+    padding: 0 8px;
+    font-size: 10.5px;
+    box-shadow: 0 1px 5px rgba(24, 44, 54, 0.14);
+  }
+
+  .tariff-filter.compact .tariff-grid {
+    padding-right: 104px;
+  }
+
+  .tariff-filter.compact .fee-calculator > .filter-heading {
+    display: none;
+  }
+
+  .tariff-filter.compact .fee-calculator {
+    margin-bottom: 2px;
+  }
+
+  /* Utfällda fälten: perioden och svaret följer med panelens underkant så att
+     "Beräknad avgift" aldrig hamnar bakom en scroll, även när Från/Till och
+     området är öppna. */
+  .tariff-filter .calculator-summary {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    margin: 0;
+    padding: 4px 10px 5px;
+    background: #f7f9f8;
+    box-shadow: 0 -1px 0 #e0e8e6;
+  }
+
+  /* Rubrik och sorterrad är 11 px-text i 57 respektive 53 px höjd – på telefon
+     tar de plats från korten. */
+  .results-heading {
+    padding: 4px 10px;
+  }
+
+  .results-sort {
+    gap: 4px;
+    padding: 3px 10px 4px;
+  }
+
+  .results-sort button {
+    min-height: 28px;
+    padding-inline: 7px;
+  }
+
+  .parking-result {
+    min-height: 56px;
+    gap: 8px;
+    padding: 5px 8px;
+  }
+
+  /* Avståndet och referensen på en rad i stället för tre staplade – kortet
+     slipper 20 px och får plats med titel, adress och pris. */
+  /* Avstånd, pil och referens nära varandra – kolumnen behåller sin bredd så
+     att titeln på 320 px inte tvingas radbrytas till tre rader. */
+  .result-distance {
+    gap: 2px;
+    font-size: 9px;
+  }
+
+  .result-distance svg {
+    width: 13px;
+    height: 13px;
+  }
+
+  .result-copy {
+    min-width: 0;
+  }
+
+  .result-distance .dist-ref {
+    font-size: 8.5px;
+    line-height: 1.25;
+  }
+
+  /* Fotraden är till för kartknapparna; när listan är öppen på en kort telefon
+     är korten viktigare än de 44 px stora målen. */
+  .map-panel.panel-open .panel-foot {
+    min-height: 0;
+    gap: 2px 6px;
+    padding: 2px 10px;
+  }
+
+  .list-toggle {
+    margin-bottom: 4px;
+  }
+
+  .results-sort {
+    padding-bottom: 4px;
+  }
 }
