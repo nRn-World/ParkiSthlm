@@ -31,7 +31,9 @@ export const OSM_RASTER_STYLE: StyleSpecification = {
       tileSize: 256,
       minzoom: 0,
       maxzoom: 19,
-      attribution: `© <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>${isEnglishNow() ? " contributors" : "-bidragsgivare"}`,
+      // Hela frasen står i ett enda text-nod inuti länken – delar man upp den i
+      // "OpenStreetMap" + "-bidragsgivare" når inte översättningen ändelsen.
+      attribution: `© <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap${isEnglishNow() ? " contributors" : "-bidragsgivare"}</a>`,
     },
   },
   layers: [{ id: "osm", type: "raster", source: "osm" }],
