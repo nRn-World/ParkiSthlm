@@ -36,3 +36,6 @@ export function searchRelevance<T extends ParkingFilterPlace>(
   place: T,
   query: string,
 ): number;
+
+/** Removes a leading filter word and keeps the place part as written. */
+export function stripSearchFilterWord(raw: string): string;

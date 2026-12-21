@@ -125,3 +125,21 @@ export function matchesParkingFilters(place, {
   if (!matchesSearchText(place, query)) return false;
   return true;
 }
+
+/**
+ * Tar bort filterordet som inleder en sökning och lämnar platsdelen som den
+ * skrevs: "Garage Vasastaden" → "Vasastaden", "gratis nu" → "", "Sveavägen" →
+ * "Sveavägen". Skiftläget bevaras – användarens egen text får stå kvar i
+ * sökfältet i stället för att skrivas om till små bokstäver.
+ */
+export function stripSearchFilterWord(raw) {
+  const value = (raw ?? "").trim();
+  if (!value) return "";
+  const words = value.split(/\s+/);
+  if (words.length < 2) return normalize(value) in FILTER_SYNONYMS ? "" : value;
+  if (!FILTER_SYNONYMS[normalize(words[0])]) return value;
+  return words
+    .slice(1)
+    .filter((word) => !SEARCH_STOPWORDS.has(normalize(word)))
+    .join(" ");
+}

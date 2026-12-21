@@ -517,6 +517,13 @@ export const EN: Record<string, string> = {
   "Under ett pass hålls mängden oförändrad så att rubrik, Visa fler och antalet kort alltid stämmer. Hämtar du en ny kartvy tillkommer platser och antalet uppdateras.": "During a session the dataset is held steady so the heading, Show more and the visible cards always agree. Fetching a new map view adds places and updates the count.",
   "Träffar": "Matches",
   "P-avgift": "Parking fee",
+  "☕ KAFFEVÄGGAN": "☕ THE WALL OF FAME",
+  "KAFFEVÄGGAN": "THE WALL OF FAME",
+  "Taxan för området gäller gatuparkeringen runtom – garaget har en egen avgift som källan inte uppger.": "The area tariff applies to street parking around it – the garage has its own fee, which the source does not state.",
+  "Tid och område för kalkylen": "Time and area for the calculation",
+  "Teckenförklaring för markörerna": "Legend for the map markers",
+  "P-avgift, boende": "Parking fee, residents",
+  "P-avgift, endast besök": "Parking fee, visitors only",
   "Prisperioder": "Rate periods",
   "Visa reglerna för den här taxan": "Show the rules for this tariff",
 };
