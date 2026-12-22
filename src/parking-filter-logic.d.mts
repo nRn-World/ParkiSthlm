@@ -1,5 +1,7 @@
 export interface ParkingFilterPlace {
   name?: string;
+  /** Alternative spellings from the source, searchable but not shown as a card. */
+  searchTerms?: string;
   address?: string;
   area?: string;
   kind?: string;
@@ -19,6 +21,24 @@ export interface ParsedSearchQuery {
   filter: "free" | "garage" | "street" | "disabled" | "ev" | "mc" | "resident" | null;
   text: string;
 }
+
+export interface SearchPlan {
+  /** The phrase that has hits – identical to the query unless it is partial. */
+  phrase: string;
+  /** True when tokens had to be dropped for the list to find anything. */
+  partial: boolean;
+  /** The words that no record contains, as written by the user. */
+  dropped: string[];
+}
+
+/**
+ * Drops tokens that no record contains so a single unknown word cannot silence
+ * a whole search, and reports what actually matched.
+ */
+export function buildSearchPlan<T extends ParkingFilterPlace>(
+  places: T[],
+  query: string,
+): SearchPlan;
 
 export function matchesParkingFilters<T extends ParkingFilterPlace>(
   place: T,

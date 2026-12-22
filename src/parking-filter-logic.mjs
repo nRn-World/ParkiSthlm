@@ -13,7 +13,7 @@ function commonPrefixLength(a, b) {
 
 function haystackFor(place) {
   const tariff = place.tariff ? `taxa ${place.tariff}` : "gratis";
-  return normalize(`${place.name ?? ""} ${place.address ?? ""} ${place.area ?? ""} ${place.kind ?? ""} ${tariff}`);
+  return normalize(`${place.name ?? ""} ${place.address ?? ""} ${place.area ?? ""} ${place.kind ?? ""} ${place.searchTerms ?? ""} ${tariff}`);
 }
 
 /**
@@ -36,6 +36,39 @@ export function matchesSearchText(place, query) {
     if (word.length < 5 || token.length < 5) return false;
     return commonPrefixLength(word, token) >= 7;
   }));
+}
+
+/**
+ * One token that no record contains must not silence a whole search. If the
+ * full phrase finds nothing, drop the least-weighted token (then two) and
+ * report the phrase that actually matched, so the UI can say it out loud
+ * instead of showing an empty list. Nothing is guessed: the candidate must
+ * still contain a real word of three letters or more and hit 1-40 places.
+ */
+export function buildSearchPlan(places, query) {
+  const phrase = String(query ?? "").trim();
+  const tokens = phrase.split(/\s+/).filter(Boolean);
+  if (tokens.length < 2 || places.some((place) => matchesSearchText(place, phrase))) {
+    return { phrase, partial: false, dropped: [] };
+  }
+  const tries = [];
+  for (let i = 0; i < tokens.length; i += 1) tries.push([i]);
+  if (tokens.length > 2) {
+    for (let i = 0; i < tokens.length; i += 1) {
+      for (let j = i + 1; j < tokens.length; j += 1) tries.push([i, j]);
+    }
+  }
+  const weight = (indices) => indices.reduce((sum, index) => sum + tokens[index].length, 0);
+  tries.sort((first, second) => weight(first) - weight(second) || first.length - second.length);
+  for (const drop of tries) {
+    const candidate = tokens.filter((_, index) => !drop.includes(index)).join(" ");
+    if (!candidate.split(/\s+/).some((token) => token.length >= 3)) continue;
+    const hits = places.filter((place) => matchesSearchText(place, candidate));
+    if (hits.length > 0 && hits.length <= 40) {
+      return { phrase: candidate, partial: true, dropped: drop.map((index) => tokens[index]) };
+    }
+  }
+  return { phrase, partial: false, dropped: [] };
 }
 
 const FILTER_SYNONYMS = {
