@@ -34,6 +34,9 @@ export type ParkingPlace = {
   // ägd parkeringsyta) – bevaras genom sammanslagningar så att ett garage aldrig
   // tvingas låna en gatuföreskrifts taxa när den slås ihop med en sådan.
   ownCharge?: string;
+  // Alternativ stavning från källan ("Österbergabackarna" för en föreskrift som
+  // heter Östbergabackarna) – sökbar, men aldrig ett eget kort.
+  searchTerms?: string;
   /** Besökstaxor enligt Stockholms stads egen förteckning, källhänvisade per
       anläggning – flera stadsgarage har samma taxa, och det ska synas att priset
       kommer från varje anläggning, inte från ett annat garage. */
