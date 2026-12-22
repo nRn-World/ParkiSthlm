@@ -538,4 +538,10 @@ export const EN: Record<string, string> = {
   "Träffarna är parkeringshus utan verifierat pris.": "The matches are parking garages without a verified price.",
   "Webbläsaren saknar WebGL2 – kartan kan inte ritas. Parkeringlistan, taxorna och kalkylatorn fungerar som vanligt.": "This browser lacks WebGL2, so the map cannot be drawn. The parking list, tariffs and calculator work as usual.",
   "även reserverade platser": "also reserved spaces",
+  "Beräkningsperiod": "Calculation period",
+  "Filtrera parkering efter område": "Filter parking by area",
+  "Sökt adress": "Searched address",
+  "Teckenförklaring på kartan": "Map legend",
+  "Välj din betalapp": "Choose your payment app",
+  "Stockholm Parkering · Välj din betalapp": "Stockholm Parkering \u00b7 Choose your payment app",
 };
