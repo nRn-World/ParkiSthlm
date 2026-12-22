@@ -176,6 +176,11 @@ const PATTERNS: Pattern[] = [
   [/^Träffar på "(.+?)" – avstånden räknas från närmaste träffen\.?(.*)$/, (m) => `Matches for "${m[1]}" – distances are counted from the nearest match.${tail(m[2])}`],
   [/^Träffar på "(.+?)" – avstånden räknas från "(.+?)"\.?(.*)$/, (m) => `Matches for "${m[1]}" – distances are counted from "${m[2]}".${tail(m[3])}`],
   [/^Inga platser matchar (.+)$/, (m) => `No places match ${sub(m[1])}`],
+  [/^(\d+) garage har (.+?) – beloppen kommer från Stockholms stads taxelista, per anläggning\.$/, (m) => `${m[1]} garages are ${m[2]} – the amounts come from the City of Stockholm's tariff list, per facility.`],
+  [/^Ingen plats matchar hela sökningen "(.+)" – listan visar träffarna på "(.+)"\.$/, (m) => `No place matches the whole search "${m[1]}" – the list shows the hits for "${m[2]}".`],
+  [/^Taxor enligt (.+)$/, (m) => `Rates per ${sub(m[1])}`],
+  [/^Stockholm Parkering – anläggningens egen sida$/, () => "Stockholm Parkering – the facility's own page"],
+  [/^Pris enligt Stockholm Parkering \(Stockholms stad\) f\u00f6r anläggning ([^:]+): (.+)\.$/, (m) => `Price per Stockholm Parkering (City of Stockholm) for facility ${m[1]}: ${sub(m[2])}.`],
   [/^(\d+) sträckor$/, (m) => `${m[1]} sections`],
   [/^Gatuparkering · (\d+) sträckor$/, (m) => `Street parking · ${m[1]} sections`],
   [/^Parkeringsgarage · (\d+) sträckor$/, (m) => `Parking garage · ${m[1]} sections`],
@@ -196,6 +201,9 @@ const WORDS: [RegExp, string][] = [
   [/\bendast\b/g, "only"], [/\bEndast\b/g, "Only"],
   [/\bP-avgift\b/g, "parking fee"], [/\bavgiftsfri\b/g, "free of charge"], [/\bAvgiftsfri\b/g, "Free of charge"],
   [/\breserverad\b/g, "reserved"], [/\bReserverad\b/g, "Reserved"],
+  [/\bBesöksparkering\b/g, "Visitor parking"], [/\bKvällsparkering\b/g, "Evening parking"],
+  [/\bNattparkering\b/g, "Night parking"], [/\bDygnsparkering\b/g, "24-hour parking"],
+  [/\b Kväll\+Natt\b/g, " Evening+night"],
   [/\bgatuparkering\b/g, "street parking"], [/\bGatuparkering\b/g, "Street parking"],
   [/\bmarkparkering\b/g, "surface parking"], [/\bMarkparkering\b/g, "Surface parking"],
   [/\bmåndag\b/g, "Monday"], [/\btisdag\b/g, "Tuesday"], [/\bonsdag\b/g, "Wednesday"],
@@ -211,6 +219,10 @@ function post(value: string): string {
     .replace(/(?<![\p{L}])kr\/(?:timme|tim)(?![\p{L}])/gu, "SEK/h")
     .replace(/(?<![\p{L}])kr\/månad(?![\p{L}])/gu, "SEK/month")
     .replace(/(?<![\p{L}])kr\/dygn(?![\p{L}])/gu, "SEK/day")
+    .replace(/(?<![\p{L}])kr\/kväll(?![\p{L}])/gu, "SEK/evening")
+    .replace(/(?<![\p{L}])kr\/natt(?![\p{L}])/gu, "SEK/night")
+    .replace(/(?<![\p{L}])kr\/vecka(?![\p{L}])/gu, "SEK/week")
+    .replace(/(?<![\p{L}])kr\/min(?![\p{L}])/gu, "SEK/min")
     .replace(/(?<![\p{L}])kr\/kwh/giu, "SEK/kWh")
     .replace(/(?<![\p{L}\/])kr(?![\p{L}\/])/gu, "SEK")
     .replace(/(\d) tim(?![\p{L}])/gu, "$1 h")

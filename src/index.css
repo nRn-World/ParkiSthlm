@@ -5026,6 +5026,60 @@ a:focus-visible {
 
 /* Uppfällning av prisperioder: Från/Till-fälten syns alltid utan panelscroll. */
 /* Förbehåll över träfflistan när ingen plats har en gatadress i källan. */
+
+/* Raden som förklarar att flera garage delar taxa – informational, inte varning. */
+.list-caveat.list-note-info {
+  border-color: #cfdfe8;
+  background: #f2f7fa;
+  color: #4c6272;
+}
+
+.dark .list-caveat.list-note-info {
+  border-color: #35424b;
+  background: #1f262b;
+  color: #a9c0cf;
+}
+
+/* Taxelistan i detaljen: rubrik, alla belopp och käll-länk på var sin rad.
+   .place-facts är en kolumngrid – notisen måste få hela bredden, annars krymper
+   texten till en 90 px-remsa på telefon. */
+.place-facts .place-rate-list {
+  grid-column: 1 / -1;
+  padding-top: 9px;
+  border-top: 1px dashed #e7eceb;
+  margin-top: 9px;
+}
+
+.place-rate-list {
+  display: grid;
+  gap: 4px;
+}
+
+.place-rate-list strong {
+  font-size: 11.5px;
+}
+
+.place-rate-list span {
+  color: #52636e;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.place-rate-list a {
+  color: #2f6ea8;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.dark .place-rate-list span {
+  color: #9fb0b8;
+}
+
+.dark .place-rate-list a {
+  color: #7fb4e0;
+}
+
 .list-caveat {
   margin: 0 0 8px;
   padding: 7px 10px;

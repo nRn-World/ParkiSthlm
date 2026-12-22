@@ -34,6 +34,11 @@ export type ParkingPlace = {
   // ägd parkeringsyta) – bevaras genom sammanslagningar så att ett garage aldrig
   // tvingas låna en gatuföreskrifts taxa när den slås ihop med en sådan.
   ownCharge?: string;
+  /** Besökstaxor enligt Stockholms stads egen förteckning, källhänvisade per
+      anläggning – flera stadsgarage har samma taxa, och det ska synas att priset
+      kommer från varje anläggning, inte från ett annat garage. */
+  rateList?: string[];
+  rateSource?: string;
   /** Antal sammanlagda sträckor hos samma plats (Tegnérgatan förekommer på flera
       snuttar med samma prisuppgift – ett kort räknar dem i stället för att stå dubbel). */
   sections?: number;
