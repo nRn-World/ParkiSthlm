@@ -28,6 +28,9 @@ export const EN: Record<string, string> = {
   "Taxa enligt föreskrift": "Rate per regulation",
   "Avgiftsfri": "Free of charge",
   "Laddplats": "Charging spot",
+  // P1/P2 Långtidsparkering med stolpar är en parkeringsanläggning, inte en
+  // enstaka laddplats – etiketten måste säga det.
+  "Laddplats på parkeringsanläggning": "Charging point in a parking facility",
   "Rörelsehindrade": "Disabled parking",
   "MC-parkering": "Motorcycle parking",
   "Parkeringsgarage": "Parking garage",
@@ -279,6 +282,8 @@ export const EN: Record<string, string> = {
   "Beläggning:": "Occupancy:",
   "live saknas i öppna data. Kapaciteten ovan är total kapacitet, inte lediga platser just nu.": "live data is missing in open data. The capacity above is total capacity, not free spaces right now.",
   "Avgift enligt föreskrift": "Fee per regulation",
+  // Priskällan står i etiketten ("Avgift enligt Parkaden AB (parkaden.se)") –
+  // stammen översätts, egennamnet i källan är detsamma på engelska.
   "Städgata / servicetid": "Street cleaning / service time",
   "Schemat kunde inte tolkas automatiskt. Gäller den markerade gatusträckan.": "The schedule could not be interpreted automatically. Applies to the marked street section.",
   "Kontrollera alltid vägmärket på plats.": "Always check the road sign on site.",
@@ -534,6 +539,7 @@ export const EN: Record<string, string> = {
   "· sorterat: gratis just nu": "· sorted: free right now",
   "· sorterat: starkast": "· sorted: strongest",
   "Träffarna är laddplatser.": "The matches are charging spots.",
+  // Blandade träffar förklaras i notisen ("Träffarna är 3 laddplatser och 2 andra platser.")
   "Träffarna är parkeringshus.": "The matches are parking garages.",
   "Träffarna är parkeringshus utan verifierat pris.": "The matches are parking garages without a verified price.",
   "Webbläsaren saknar WebGL2 – kartan kan inte ritas. Parkeringlistan, taxorna och kalkylatorn fungerar som vanligt.": "This browser lacks WebGL2, so the map cannot be drawn. The parking list, tariffs and calculator work as usual.",

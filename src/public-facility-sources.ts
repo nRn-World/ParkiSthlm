@@ -6,6 +6,12 @@
 // saknad data.
 import type { ParkingPlace } from "./data";
 
+// Enkel spegelning av garage-känningen i App.tsx – modulen får inte importera
+// från appfilen, så benämningen hålls här i stället.
+function isGarageName(value: string | undefined): boolean {
+  return /garage|garaget|p-hus|phus|parkeringhus|parkeringshus/i.test(value ?? "");
+}
+
 export const PUBLIC_SOURCES_CHECKED = "2026-12-19";
 
 type PublicFacilitySource = {
@@ -15,6 +21,8 @@ type PublicFacilitySource = {
   address?: string;
   area?: string;
   priceText?: string;
+  /** Vad källan säger att anläggningen är – Hiltons egen sida: täckt garage. */
+  kind?: ParkingPlace["kind"];
   ownCharge?: string;
   rateList?: string[];
   rateSource?: string;
@@ -47,10 +55,11 @@ export const PUBLIC_FACILITY_SOURCES: PublicFacilitySource[] = [
     operator: "Hilton Stockholm Slussen",
     address: "Guldgränd 8",
     area: "Södermalm",
+    kind: "garage",
     ownCharge: "525 kr/dygn",
     priceText: "525 kr/dygn enligt Hilton",
     rateList: [
-      "Gästparkering 525 kr/dygn",
+      "Gästparkering (self-parking) 525 kr/dygn",
       "1-3 timmar 200 kr",
       "3-6 timmar 400 kr",
       "6-9 timmar 600 kr",
@@ -58,7 +67,7 @@ export const PUBLIC_FACILITY_SOURCES: PublicFacilitySource[] = [
     ],
     rateSource: "Hilton Stockholm Slussen (hilton.com)",
     facilityUrl: "https://www.hilton.com/en/hotels/stoslhi-hilton-stockholm-slussen/hotel-info/",
-    note: "Parkering enligt Hilton Stockholm Slussen (hämtad 2026-12-19): gästparkering 525 kr per dygn, 200 kr för 1-3 timmar. Hotellets garage vid Guldgränd 8 – adressen saknades i kartdatan.",
+    note: "Parkering enligt Hilton Stockholm Slussen (hämtad 2026-12-19). Två publika belopp från samma källa: 525 kr/dygn för gästparkering (self-parking, täckt garage) och timstegen 200/400/600 kr för 1-3/3-6/6-9 timmar med 900 kr för hela 24 timmar – timsteget prissätter ett besök, dygnspriset en övernattning. Hotellets garage vid Guldgränd 8; adressen saknades i kartdatan. Skyltningen på platsen gäller alltid.",
   },
   {
     // helio.se – endast månadshyra för garageplats publiceras, ingen besökstaxa.
@@ -76,6 +85,24 @@ export const PUBLIC_FACILITY_SOURCES: PublicFacilitySource[] = [
   },
 ];
 
+// Meningen "priset är inte verifierat" får inte stå kvar på en anläggning som
+// precis fått sitt publicerade pris – då motsäger detaljen sig själv.
+const CONTRADICTORY_NOTE_PATTERNS = [
+  /Pris är inte verifierat[^.]*\.?/gi,
+  /Pris saknas eller är osäkert i OpenStreetMap[^.]*\.?/gi,
+  /Parkeringens avgift är inte verifierad[^.]*\.?/gi,
+  /Ingen parkeringsavgift publiceras i källan[^.]*\.?/gi,
+  /Avgift är inte verifierad[^.]*\.?/gi,
+];
+
+function dropContradictoryNotes(text: string): string {
+  return CONTRADICTORY_NOTE_PATTERNS
+    .reduce((value, pattern) => value.replace(pattern, ""), text)
+    .replace(/\s{2,}/g, " ")
+    .replace(/(^|[.!?])\s+(?=\.)/g, "$1 ")
+    .trim();
+}
+
 function lacksPublishedCharge(place: ParkingPlace): boolean {
   const text = (place.priceText ?? "").trim();
   return !text || /pris ej|ej verifierat|pris saknas|ej rapporterat|osäkert/i.test(text);
@@ -92,6 +119,9 @@ export function applyPublicFacilitySource(place: ParkingPlace): ParkingPlace {
     operator: place.operator ?? entry.operator,
     address: /[0-9]/.test(place.address ?? "") ? place.address : (entry.address ?? place.address),
     area: (place.area ?? "").trim().toLowerCase() === "stockholm" ? (entry.area ?? place.area) : place.area,
+    // Källan (Hiltons egen sida) säger att platsen är ett garage – då är inte
+    // OpenStreetMaps antagande om en öppen yta får inte längre bestämma etiketten.
+    ...(entry.kind && !isGarageName(place.name) && place.kind !== "garage" ? { kind: entry.kind } : null),
   };
   // Ett pris som redan finns i källan behålls – tabellen fyller bara luckor.
   if (lacksPublishedCharge(place)) {
@@ -101,8 +131,17 @@ export function applyPublicFacilitySource(place: ParkingPlace): ParkingPlace {
     if (entry.rateSource) merged.rateSource = entry.rateSource;
     if (entry.facilityUrl) merged.facilityUrl = entry.facilityUrl;
   }
-  const baseNote = (merged.note ?? "").trim();
-  if (entry.note && !baseNote.includes(entry.note.slice(0, 40))) merged.note = `${baseNote} ${entry.note}`.trim();
+  let baseNote = (merged.note ?? "").trim();
+  const hasPublishedPrice = Boolean(entry.priceText || entry.rateList);
+  if (hasPublishedPrice) baseNote = dropContradictoryNotes(baseNote);
+  // Ett abonnemangspris är inte ingen timtaxa: meningen får inte påstå att allt är
+  // okänt när månadspriset just är känt och citerat.
+  if (!entry.priceText && entry.rateList?.length) {
+    baseNote = baseNote.replace(/Parkeringens avgift är inte verifierad i källan\./gi, "Timtaxa publiceras inte – priset nedan gäller abonnemang.").trim();
+  }
+  if (entry.note && !baseNote.includes(entry.note.slice(0, 40))) {
+    merged.note = [baseNote, entry.note].filter(Boolean).join(" ").replace(/\s{2,}/g, " ").trim();
+  }
   return merged;
 }
 

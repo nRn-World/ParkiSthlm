@@ -191,6 +191,15 @@ const PATTERNS: Pattern[] = [
   [/^Pris osäkert: föreskrifter för samma sträcka anger (.+?)\. Kontrollera aktuell skyltning på plats\.$/, (m) => `Price uncertain: the regulations for the same stretch state ${rateWords(m[1])}. Check the current signage on site.`],
   [/^(\d+) platser matchar, men ingen av dem har en gatadress i källan – kontrollera platsen på stan\.$/, (m) => `${m[1]} places match, but none of them has a street address in the source – check the spot on site.`],
   [/^(\d+) träffar på "(.+)" – men inga av dem matchar (.+)$/, (m) => `${m[1]} matches for "${m[2]}" – but none of them match ${sub(m[3])}`],
+  // PR14: priskällan står i etiketten, träfftypen i notisen och laddantelet kan
+  // skilja sig från antalet kontakter – alla tre är satser med variabel text.
+  [/^Avgift enligt (.+)$/, (m) => `Fee per ${sub(m[1])}`],
+  [/^Träffarna är (\d+) laddplatser? och (\d+) (?:andra|annan) platser?\.?$/, (m) => `The matches are ${m[1]} charging spot${m[1] === "1" ? "" : "s"} and ${m[2]} other spot${m[2] === "1" ? "" : "s"}.`],
+  [/^Träffen är en laddplats\.?$/, () => "The match is a charging spot."],
+  [/^Träffarna är parkeringshus\.$/, () => "The matches are parking garages."],
+  [/^Källan anger (\d+) laddplatser och listar (\d+) med kontaktuppgift – de resta saknar uppgift i källan\.$/, (m) => `The source states ${m[1]} charging spots and lists ${m[2]} with connector details; the rest are unspecified in the source.`],
+  [/^Timtaxa publiceras inte – priset nedan gäller abonnemang\.$/, () => "No hourly rate is published – the price below is a subscription."],
+  [/^Taxan för området gäller gatuparkeringen runtom – garaget har en egen avgift som källan inte uppger\.$/, () => "The area tariff applies to the street parking around it – the garage has its own fee, which the source does not state."],
 ];
 
 // Föreskriftstexter från stadens öppna data (t.ex. "Alla dagar 00:00-24:00") översätts ordvis.
