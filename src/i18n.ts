@@ -59,8 +59,17 @@ const onto = (road?: string) => (road ? ` onto ${road}` : "");
 // Delar av texten som är kategorinamn (lägre skiftläge i meddelanden).
 const lower = (value: string) => translateCore(cap(value)).toLowerCase();
 const sub = (value: string) => translateCore(value);
+// Svansmening i en notis ("Träffarna är laddplatser.") översätts för sig.
+const tail = (value: string) => (value.trim() ? ` ${translateCore(value.trim())}` : "");
 // "garage + elbil" (gemener i ett meddelande) ska bli "Garage + EV", inte stå kvar.
 const subci = (value: string) => translateCore(/^[a-zà-ö]/.test(value) ? cap(value) : value);
+
+// "taxa 3 och taxa 2", "avgiftsfri och taxa 2", "uppgift utan taxa" -> engelska.
+const rateWords = (value: string) =>
+  value
+    .replace(/taxa\s+(\d+)/gi, "tariff $1")
+    .replace(/avgiftsfri/gi, "free")
+    .replace(/uppgift utan taxa/gi, "a rate without a tariff number");
 
 type Pattern = [RegExp, (m: RegExpExecArray) => string];
 const PATTERNS: Pattern[] = [
@@ -75,7 +84,7 @@ const PATTERNS: Pattern[] = [
   [/^Taxa enligt Stockholms stad: (.+)$/, (m) => `Rate per City of Stockholm: ${sub(m[1])}`],
   [/^Taxa: (.+)\. (.+)$/, (m) => `Rate: ${sub(m[1])}. ${m[2]}`],
   [/^Stockholm Parkering: (.+), (.+)\.$/, (m) => `Stockholm Parkering: ${sub(m[1])}, ${m[2]}.`],
-  [/^Föreskrift: (.+)$/, (m) => `Regulation: ${m[1]}`],
+  [/^Föreskrift: ([\s\S]*?)( Pris osäkert[\s\S]*)?$/, (m) => `Regulation: ${m[1]}${tail(m[2] ?? "")}`],
   [/^Laddkostnad enligt källan: (.+)$/, (m) => `Charging cost according to the source: ${m[1]}`],
   [/^Källans prisuppgift: (.+)$/, (m) => `The source's price statement: ${m[1]}`],
   [/^Stockholms stad · (.+)$/, (m) => `City of Stockholm · ${m[1]}`],
@@ -162,6 +171,19 @@ const PATTERNS: Pattern[] = [
   [/^(.+?) · (.+)$/, (m) => `${subci(m[1])} · ${subci(m[2])}`],
   [/^(.+?) (från kartans mitt|från sökplatsen|från din position)$/, (m) => `${subci(m[1])} ${sub(m[2])}`],
   [/^Källan uppger gratis, men platsen ligger i taxeområde (\d+) med avgift – skylten på platsen gäller\.?$/, (m) => `The source claims free parking, but the spot lies in fee zone ${m[1]} – the sign on site applies.`],
+  // Sök- och återställningsnotiser: hela meningar med platsnamn i.
+  [/^Sökresultat: (.+)$/, (m) => `Search results: ${m[1]}`],
+  [/^Träffar på "(.+?)" – avstånden räknas från närmaste träffen\.?(.*)$/, (m) => `Matches for "${m[1]}" – distances are counted from the nearest match.${tail(m[2])}`],
+  [/^Träffar på "(.+?)" – avstånden räknas från "(.+?)"\.?(.*)$/, (m) => `Matches for "${m[1]}" – distances are counted from "${m[2]}".${tail(m[3])}`],
+  [/^Inga platser matchar (.+)$/, (m) => `No places match ${sub(m[1])}`],
+  [/^(\d+) sträckor$/, (m) => `${m[1]} sections`],
+  [/^Gatuparkering · (\d+) sträckor$/, (m) => `Street parking · ${m[1]} sections`],
+  [/^Parkeringsgarage · (\d+) sträckor$/, (m) => `Parking garage · ${m[1]} sections`],
+  [/^Pris osäkert – samma sträcka är taxerad taxa (\d+) och taxa (\d+)$/, (m) => `Price uncertain – the same stretch is rated tariff ${m[1]} and tariff ${m[2]}`],
+  [/^Pris osäkert: föreskrifter för samma sträcka anger taxa (\d+) och taxa (\d+)\..*$/, (m) => `Price uncertain: regulations for the same stretch state tariff ${m[1]} and tariff ${m[2]}. Check the current signage on site.`],
+  [/^Pris osäkert: föreskrifter för samma sträcka anger (.+?)\. Kontrollera aktuell skyltning på plats\.$/, (m) => `Price uncertain: the regulations for the same stretch state ${rateWords(m[1])}. Check the current signage on site.`],
+  [/^(\d+) platser matchar, men ingen av dem har en gatadress i källan – kontrollera platsen på stan\.$/, (m) => `${m[1]} places match, but none of them has a street address in the source – check the spot on site.`],
+  [/^(\d+) träffar på "(.+)" – men inga av dem matchar (.+)$/, (m) => `${m[1]} matches for "${m[2]}" – but none of them match ${sub(m[3])}`],
 ];
 
 // Föreskriftstexter från stadens öppna data (t.ex. "Alla dagar 00:00-24:00") översätts ordvis.

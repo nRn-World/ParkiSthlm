@@ -647,6 +647,14 @@ a:focus-visible {
   font-weight: 800;
 }
 
+.results-heading .sort-note {
+  color: #7c8a95;
+  font-size: 10px;
+  font-weight: 650;
+  font-style: normal;
+  white-space: nowrap;
+}
+
 .results-heading > button,
 .results-heading > small {
   display: inline-flex;
@@ -4626,6 +4634,23 @@ a:focus-visible {
   display: none;
 }
 
+.map-unsupported {
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  transform: translateX(-50%);
+  max-width: min(420px, 80vw);
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.82);
+  color: #f8fafc;
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: center;
+  z-index: 6;
+}
+
 .place-price-note {
   margin: -2px 0 8px;
   color: #6d7d88;
@@ -5000,6 +5025,24 @@ a:focus-visible {
 }
 
 /* Uppfällning av prisperioder: Från/Till-fälten syns alltid utan panelscroll. */
+/* Förbehåll över träfflistan när ingen plats har en gatadress i källan. */
+.list-caveat {
+  margin: 0 0 8px;
+  padding: 7px 10px;
+  border: 1px solid #e3d9c4;
+  border-radius: 10px;
+  background: #fbf6ec;
+  color: #6a5a3c;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.dark .list-caveat {
+  border-color: #3d4448;
+  background: #24292c;
+  color: #cbbfa6;
+}
+
 .calc-details {
   margin: 4px 12px 8px;
 }
@@ -5023,6 +5066,12 @@ a:focus-visible {
 
 .calc-details ul.calculator-segments {
   padding: 4px 0 0;
+}
+
+/* Closed state must not be laid out: a Chromium build that keeps ::details-content
+   in flow paints "19:00 – 20:55 Gratis" ghost rows outside the clipped panel. */
+.calc-details:not([open]) > *:not(summary) {
+  display: none !important;
 }
 
 /* Taxorpanelen komprimit så Från/Till-fälten syns helt utan panelscroll,

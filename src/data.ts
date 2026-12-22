@@ -30,6 +30,17 @@ export type ParkingPlace = {
   evSpaces?: number;
   evConnections?: EvConnection[];
   operator?: string;
+  // Det pris som källan själv anger för just den här anläggningen (garage,
+  // ägd parkeringsyta) – bevaras genom sammanslagningar så att ett garage aldrig
+  // tvingas låna en gatuföreskrifts taxa när den slås ihop med en sådan.
+  ownCharge?: string;
+  /** Antal sammanlagda sträckor hos samma plats (Tegnérgatan förekommer på flera
+      snuttar med samma prisuppgift – ett kort räknar dem i stället för att stå dubbel). */
+  sections?: number;
+  // Etiketter från alla källposter som slagits ihop till kortet ("Reserverad
+  // p-plats …", "P-avgift, boende", allmän gatuparkering) – kortet visar dem i
+  // stället för att stå som flera nästan lika rader av samma plats.
+  mergedVariants?: string[];
   facilityNumber?: string;
   facilityUrl?: string;
   paymentTags?: string[];
@@ -14429,8 +14440,55 @@ function isSwedishPublicHoliday(date: Date) {
   return date.getDay() === 6 && ((date.getMonth() === 9 && day === 31) || (date.getMonth() === 10 && day <= 6));
 }
 
+// ===== Tid i Stockholm =====
+// Taxorna, gratistiderna och kalkylatorn gäller svensk lokaltid. En besökare i
+// Bangkok (eller en telefon som ställts om) får därför aldrig se "gratis nu"
+// klockan 16:48 – alla beräkningar måste läsa Stockholms klockslag, aldrig
+// besökarens tidszon. "Wall clock"-datum är Date-objekt vars *lokala* delar är
+// Stockholms klockslag; de matas taxe-motorn, och bara gränserna omvandlar.
+export const STOCKHOLM_TIME_ZONE = "Europe/Stockholm";
+
+const STOCKHOLM_PARTS = new Intl.DateTimeFormat("en-GB", {
+  timeZone: STOCKHOLM_TIME_ZONE,
+  hourCycle: "h23",
+  year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", second: "2-digit",
+});
+
+function stockholmParts(instant: number | Date) {
+  const parts = STOCKHOLM_PARTS.formatToParts(new Date(instant));
+  const value = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? "0");
+  return { year: value("year"), month: value("month"), day: value("day"), hour: value("hour"), minute: value("minute"), second: value("second") };
+}
+
+// Avståndet (ms) mellan UTC och Stockholms klockslag vidgiven tidpunkt.
+function stockholmOffsetMs(instant: number) {
+  const p = stockholmParts(instant);
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - instant;
+}
+
+/** Datum vars lokala delar visar Stockholms klockslag för den givna tidpunkten. */
+export function toStockholmWallClock(instant: number | Date) {
+  const p = stockholmParts(instant);
+  return new Date(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+}
+
+/** Just nu, som Stockholms klockslag (inte besökarens tidszon). */
+export function stockholmNow() {
+  return toStockholmWallClock(Date.now());
+}
+
+/** Bakvägen: den verkliga tidpunkten (epoch ms) för ett Stockholms-klockslag. */
+export function stockholmWallToInstant(wall: Date) {
+  const utc = Date.UTC(wall.getFullYear(), wall.getMonth(), wall.getDate(), wall.getHours(), wall.getMinutes(), wall.getSeconds());
+  let instant = utc - stockholmOffsetMs(utc);
+  instant = utc - stockholmOffsetMs(instant);
+  return instant;
+}
+
 // Officiell prisberäkning baserad på Stockholms stads taxakoder (parkering.stockholm).
-export function getCurrentPrice(tariff: TariffId, date = new Date()) {
+// `date` läses som ett Stockholms-klockslag; standardvärdet är just nu i Stockholm.
+export function getCurrentPrice(tariff: TariffId, date = stockholmNow()) {
   const day = date.getDay();
   const hour = date.getHours() + date.getMinutes() / 60;
   const holiday = day === 0 || isSwedishPublicHoliday(date);

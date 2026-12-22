@@ -182,7 +182,7 @@ export const EN: Record<string, string> = {
   "Välj taxeområde": "Choose tariff zone",
   "Pris just nu": "Price right now",
   "Taxa": "Tariff",
-  "Visa endast gatu- och markparkering": "Show street and surface parking only",
+  "Visa endast gatuparkering": "Show street parking only",
   "Boendeområde": "Resident area",
   "Välj boendeområde": "Choose resident area",
   "Alla boendeområden": "All resident areas",
@@ -526,4 +526,16 @@ export const EN: Record<string, string> = {
   "P-avgift, endast besök": "Parking fee, visitors only",
   "Prisperioder": "Rate periods",
   "Visa reglerna för den här taxan": "Show the rules for this tariff",
+  // PR11: sorteringsknapp, hel avståndsreferens, whole-heading tillägg och
+  // ärliga kategorihintar i söknotiser.
+  "Gratis först": "Free first",
+  "Allmän parkering": "General parking",
+  "· sorterat: billigast": "· sorted: cheapest",
+  "· sorterat: gratis just nu": "· sorted: free right now",
+  "· sorterat: starkast": "· sorted: strongest",
+  "Träffarna är laddplatser.": "The matches are charging spots.",
+  "Träffarna är parkeringshus.": "The matches are parking garages.",
+  "Träffarna är parkeringshus utan verifierat pris.": "The matches are parking garages without a verified price.",
+  "Webbläsaren saknar WebGL2 – kartan kan inte ritas. Parkeringlistan, taxorna och kalkylatorn fungerar som vanligt.": "This browser lacks WebGL2, so the map cannot be drawn. The parking list, tariffs and calculator work as usual.",
+  "även reserverade platser": "also reserved spaces",
 };
