@@ -2860,6 +2860,30 @@ const CONFLICT_CELL_LAT = 0.0015; // ca 165 m
 const CONFLICT_CELL_LNG = 0.002;  // ca 115 m vid 59.3°N
 const CONFLICT_MATCH_KM = 0.16;
 
+// Gatuplatser utan eget pris, men inom stadens taxeområde: taxan för punkten är
+// stadens egen uppgift – samma källa som används för en klickad position på kartan.
+// Endast gatuparkering får låna taxan; garage och ytor har sin egen avgift eller
+// lämnas orörda (se cleanParkingPlaces). Föreskrifter från stadens öppna data
+// skrivs aldrig om här – de är redan aukoritativa.
+function applyStreetTariffFallback(places: ParkingPlace[]): ParkingPlace[] {
+  return places.map((place) => {
+    if (place.kind !== "street") return place;
+    if (place.free || isTariffId(place.tariff)) return place;
+    if (place.source === "stockholm-open-data") return place;
+    const text = (place.priceText ?? "").trim();
+    // Har platsen redan ett belopp (t.ex. ett OSM-citat) gäller det, inte taxan.
+    if (text && !/pris ej|ej rapporterat|pris saknas/i.test(text)) return place;
+    const lookup = tariffAtPosition([place.lat, place.lng]);
+    if (!lookup) return place;
+    return {
+      ...place,
+      tariff: lookup.tariff,
+      priceText: `Taxa ${lookup.tariff} enligt Stockholms stads taxeområde`,
+      note: `${(place.note ?? "").trim()} Taxa ${lookup.tariff} gäller för gatuparkeringen här enligt Stockholms stads taxeområde${lookup.street ? ` (gatumarkeringen för ${lookup.street})` : ""}. Kontrollera alltid skylten på plats.`.trim(),
+    };
+  });
+}
+
 function markConflictingStreetRates(places: ParkingPlace[]): ParkingPlace[] {
   const keyFor = (place: ParkingPlace) => {
     if (place.source !== "stockholm-open-data" || place.kind !== "street") return null;
@@ -4063,7 +4087,7 @@ function App() {
   const hasOfficialStreetData = allParking.some((place) => place.id.startsWith("stockholm-open-data-ptillaten-"));
   // Adressberikningen görs i en memo i stället för i en effekt som skriver tillbaka till
   // samma state – annars renderas hela trädet två gånger per datamängdsändring.
-  const displayParking = useMemo(() => markConflictingStreetRates(addNearbyStreetAddresses(cleanParkingPlaces(applyPublicFacilitySources(canonicaliseStreetSpellings(allParking))))), [allParking]);
+  const displayParking = useMemo(() => markConflictingStreetRates(applyStreetTariffFallback(addNearbyStreetAddresses(cleanParkingPlaces(applyPublicFacilitySources(canonicaliseStreetSpellings(allParking)))))), [allParking]);
   const serviceTonightByPlace = useMemo(() => {
     if (!serviceTonightOnly) return null;
     const now = wallNow;
