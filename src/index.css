@@ -631,12 +631,23 @@ a:focus-visible {
   flex-direction: column;
 }
 
-.parking-results,
-.location-results {
+.parking-results {
   display: flex;
   min-height: 0;
   flex: 1;
   flex-direction: column;
+}
+
+/* Adressförslagen står ovanför parkeringlistan (inte i stället för den) och
+   får därför inte ta hela panelen – de är kompakt och scrollar själva. */
+.location-results {
+  display: flex;
+  min-height: 0;
+  flex: 0 0 auto;
+  max-height: 48%;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .results-heading {
@@ -4844,12 +4855,20 @@ a:focus-visible {
    860px-regler med samma specifikation. ===== */
 @media (max-width: 860px) {
   .map-panel.panel-open .panel-body,
-  .map-panel.panel-open .parking-results,
-  .map-panel.panel-open .location-results {
+  .map-panel.panel-open .parking-results {
     display: flex;
     min-height: 0;
     max-height: none;
     flex: 1 1 auto;
+  }
+
+  /* Förslagen är kompakt även på mobilen – listan äger resten av höjden. */
+  .map-panel.panel-open .location-results {
+    display: flex;
+    min-height: 0;
+    flex: 0 0 auto;
+    max-height: 42%;
+    overflow-y: auto;
   }
 
   .map-panel.panel-open .result-list {
