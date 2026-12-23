@@ -4653,12 +4653,22 @@ function App() {
     }
   }, [showNotice]);
 
-  // När den lokala filtreringen inte hittar något, fråga Nominatim efter en adress eller
-  // ett område i stället för att lämna användaren i "Ingen parkering matchar".
+  // Adressregistret (Nominatim) frågas alltid – inte bara när den lokala
+  // parkeringssökningen är tom. Annars syns aldrig landmärken, områden och
+  // adresser ("Spånga IP") så fort någon parkering råkar matcha samma ord,
+  // och användaren får aldrig "parkering nära platsen". Förslagen visas
+  // ovanför parkeringlistan, som Google Maps visar förslag + resultat.
   useEffect(() => {
     const value = query.trim();
-    if (!searchFocused || !online || value.length < 3 || searchMatches.length > 0) return;
+    if (!searchFocused || !online || value.length < 3) return;
     if (/^taxa\s*[1-5]$/.test(normalize(value))) return;
+    // Ett rent filterord ("garage", "gratis") är ingen plats – adressuppslaget
+    // ska inte fråga efter det. Med filterord + plats ("Garage Vasastaden")
+    // frågas platsdelen, så att adressen ändå hittas.
+    const parsed = parseSearchQuery(value);
+    if (parsed.filter && !parsed.text) return;
+    const placeValue = parsed.filter ? (stripSearchFilterWord(value) || parsed.text) : value;
+    if (placeValue.length < 3) return;
     // Gatusökningar behöver föreskrifterna – ladda dem medan vi väntar på
     // adressuppslaget. "Hämtar"-signalen håller kortotalen låst tills data
     // är på plats, så att antalet aldrig ändras tyst bakom användaren.
@@ -4666,9 +4676,9 @@ function App() {
     void fetchAllOfficialRuleParking(["ptillaten"])
       .catch(() => {})
       .finally(() => setWarmLoading(false));
-    const timer = window.setTimeout(() => { void geocodeSearchLocations(value, true); }, 550);
+    const timer = window.setTimeout(() => { void geocodeSearchLocations(placeValue, true); }, 550);
     return () => window.clearTimeout(timer);
-  }, [fetchAllOfficialRuleParking, geocodeSearchLocations, online, query, searchFocused, searchMatches.length]);
+  }, [fetchAllOfficialRuleParking, geocodeSearchLocations, online, query, searchFocused]);
 
   // Sökankaret ska bestämmas av texten, inte av i vilken ordning filter och text valdes.
   // Tidigare valdes ankarplatsen bland de *filtrerade* träffarna, vilket gjorde
@@ -4709,7 +4719,13 @@ function App() {
     // blev ingen sökposition satt – korten fick stå med "8,7 km från kartan"
     // medan kartan redan hade flugit till Ymervägen.
     const anchor = anchorOfTextHits(searchPlan.phrase.trim() || phrase);
-    if (!anchor) return;
+    if (!anchor) {
+      // Ingen lokal träff för den här texten – en gammal sökplats (t.ex. Älta)
+      // får inte stå kvar som "sökt adress" medan en ny sökning pågår. Har
+      // adressförslagen ett svar sätter deras effekt sökplatsen i stället.
+      if (searchPosition) setSearchPosition(null);
+      return;
+    }
     // Redan ankar vid samma plats (under 50 m) – inget att hämta, och effekten
     // får inte gå i loop. Ankaret måste däremot FÖLJA med när texten byts: har
     // man sökt "Arlanda" och sedan skriver "Ymervägen 55" kan korten inte behålla
@@ -4717,9 +4733,43 @@ function App() {
     if (searchPosition && distanceKm(searchPosition, [anchor.lat, anchor.lng]) < 0.05) return;
     setSearchPosition([anchor.lat, anchor.lng]);
     setDistanceFromHit(true);
+    // Kartan ska visa det sökta stället, inte en gammal plats: flyg till ankaret
+    // när det ligger långt från nuvarande vy. Små justeringar vid fortsatt
+    // skrivande (under 1 km) flyttar inte kameran om och om igen.
+    const map = mapRef.current;
+    if (map && mapReadyRef.current && distanceKm(toLatLng(map.getCenter()), [anchor.lat, anchor.lng]) > 1) {
+      map.flyTo({ center: toLngLat([anchor.lat, anchor.lng]), zoom: 16, duration: 1150 });
+    }
     // displayParking.length står med för att ankaret kan dyka upp först när en
     // källa hunnit komma – annars blir effekten liggande och kör varje render.
-  }, [searchPlan.phrase, searchPosition, searchText, userPosition, displayParking.length]);
+  }, [searchPlan.phrase, searchPosition, searchText, userPosition, displayParking.length, mapReady]);
+
+  // När den lokala sökningen inte har någon träff är adressförslagen själva
+  // sökresultatet ("Spånga IP"): sökplatsen och kartan ska då peka på det
+  // översta förslaget direkt – inte stå kvar på en tidigare plats (Älta) tills
+  // användaren klickat. Finns ett lokalt ankar vinner det (avstånden mäts från
+  // träffen); ett klick på ett förslag flyttar ändå dit.
+  const suggestionFlyRef = useRef("");
+  useEffect(() => {
+    if (searchLocations.length === 0 || userPosition) return;
+    const phrase = searchText.trim();
+    if (phrase && anchorOfTextHits(searchPlan.phrase.trim() || phrase)) return;
+    const top = searchLocations[0];
+    const target: LatLng = [top.lat, top.lng];
+    if (!searchPosition || distanceKm(searchPosition, target) >= 0.05) {
+      setSearchPosition(target);
+      setDistanceFromHit(false);
+    }
+    const map = mapRef.current;
+    if (!map || !mapReadyRef.current) return;
+    if (distanceKm(toLatLng(map.getCenter()), target) <= 1) return;
+    // En flygning per förslag – effekten körs om när sökplatsen sätts, och en
+    // omstartad flyTo mitt under flygningen skulle rycka kameran.
+    const flyKey = `${query}|${top.lat},${top.lng}`;
+    if (suggestionFlyRef.current === flyKey) return;
+    suggestionFlyRef.current = flyKey;
+    map.flyTo({ center: toLngLat(target), zoom: 16, duration: 1200 });
+  }, [searchLocations, searchPosition, searchText, searchPlan.phrase, userPosition, displayParking.length, query]);
 
   const hitKindHint = (places: ParkingPlace[]) => {
     if (places.length === 0) return "";
@@ -6010,6 +6060,12 @@ function App() {
               setQuery(event.target.value);
               setQueryFilter(event.target.value);
               setSearchLocations([]);
+              // En ny sökning får inte behålla den gamla sökplatsen (t.ex. Älta)
+              // som markör och avståndsreferens – ankaret sätts om av textträffarna
+              // eller adressförslagen för den nya termen, så kartan aldrig visar
+              // en annan plats än den som söks.
+              setSearchPosition(null);
+              setDistanceFromHit(false);
             }}
             placeholder="Sök adress, gata, område eller taxa"
             aria-label="Sök efter adress, område eller parkering"
@@ -6207,26 +6263,33 @@ function App() {
                 ))}
               </div>
             </div>
-          ) : searchLocations.length > 0 ? (
-            <div className="location-results">
-              <div className="results-heading"><span>Adresser i Stockholm</span><small>Välj plats</small></div>
-              {searchLocations.map((location, index) => (
-                <motion.button
-                  key={`${location.lat}-${location.lng}`}
-                  type="button"
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: index * 0.04 }}
-                  onClick={() => chooseSearchLocation(location)}
-                >
-                  <MapPin size={18} />
-                  <span><strong>{location.name.split(",")[0]}</strong><small>{location.name.split(",").slice(1, 4).join(",")}</small></span>
-                  <Navigation size={16} />
-                </motion.button>
-              ))}
-              <small className="osm-credit">Adressökning: OpenStreetMap Nominatim</small>
-            </div>
           ) : (
+            <>
+              {/* Adressförslagen (platser, landmärken, områden, adresser) visas
+                  ovanför parkeringlistan – som Google Maps visar förslag och
+                  resultat samtidigt. Tidigare dolde förslagen hela listan, så
+                  en enda parkeringsträff saknade sin "1 plats"-rubrik och
+                  listan försvann så fort adressregistret svarade. */}
+              {searchLocations.length > 0 && (
+                <div className="location-results">
+                  <div className="results-heading"><span>Adresser i Stockholm</span><small>Välj plats</small></div>
+                  {searchLocations.map((location, index) => (
+                    <motion.button
+                      key={`${location.lat}-${location.lng}`}
+                      type="button"
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: index * 0.04 }}
+                      onClick={() => chooseSearchLocation(location)}
+                    >
+                      <MapPin size={18} />
+                      <span><strong>{location.name.split(",")[0]}</strong><small>{location.name.split(",").slice(1, 4).join(",")}</small></span>
+                      <Navigation size={16} />
+                    </motion.button>
+                  ))}
+                  <small className="osm-credit">Adressökning: OpenStreetMap Nominatim</small>
+                </div>
+              )}
             <div className="parking-results">
               {areaScope && limitToArea && (
                 <section className="area-search-card" aria-label="Parkeringar i valt område">
@@ -6245,7 +6308,9 @@ function App() {
                 <span>{`${limitToArea && areaScope ? `${filterLabel} nära ${areaScope.label}` : searchText && activeFilters.length === 0 ? `Sökresultat: ${searchText}` : searchText ? `${filterLabel} · ${searchText}` : activeFilters.length === 1 && typeof activeFilters[0] === "number" ? filterLabel : `${filterLabel} i Stockholmsområdet`}${selectedArea !== "all" ? ` · ${selectedArea}` : ""}`}{sortNote ? <em className="sort-note">{sortNote}</em> : null}</span>
                 <button type="button" onClick={() => void loadCurrentMapView()} disabled={areaLoading || !online} title="Hämta parkeringsdata i aktuell kartvy">
                   <RefreshCw size={14} className={areaLoading ? "spin" : ""} />
-                  {areaLoading || bootLoading || warmLoading ? "Hämtar" : displayResults.length === 1 ? "1 plats" : `${displayResults.length} platser`}
+                  {/* Träffantalet skrivs före laddningstexten: en enda träff ska
+                      alltid visa "1 plats", även medan data hämtas. */}
+                  {displayResults.length === 1 ? "1 plats" : areaLoading || bootLoading || warmLoading ? "Hämtar" : `${displayResults.length} platser`}
                 </button>
               </div>
 
@@ -6351,6 +6416,7 @@ function App() {
                 )}
               </div>
             </div>
+            </>
           )}
 
           <div className="panel-foot">

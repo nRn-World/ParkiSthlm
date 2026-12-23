@@ -72,6 +72,10 @@ const rateWords = (value: string) =>
     .replace(/uppgift utan taxa/gi, "a rate without a tariff number");
 
 type Pattern = [RegExp, (m: RegExpExecArray) => string];
+const WEEKDAY_EN: Record<string, string> = {
+  måndag: "Monday", tisdag: "Tuesday", onsdag: "Wednesday", torsdag: "Thursday",
+  fredag: "Friday", lördag: "Saturday", söndag: "Sunday",
+};
 const PATTERNS: Pattern[] = [
   [/^Taxa (\d+)$/, (m) => `Tariff ${m[1]}`],
   [/^Taxa (\d+) enligt gatumarkeringen för (.+)\. Kontrollera alltid skylten på plats\.$/, (m) => `Tariff ${m[1]} according to the street marking for ${m[2]}. Always check the sign on site.`],
@@ -84,7 +88,10 @@ const PATTERNS: Pattern[] = [
   [/^Taxa enligt Stockholms stad: (.+)$/, (m) => `Rate per City of Stockholm: ${sub(m[1])}`],
   [/^Taxa: (.+)\. (.+)$/, (m) => `Rate: ${sub(m[1])}. ${m[2]}`],
   [/^Stockholm Parkering: (.+), (.+)\.$/, (m) => `Stockholm Parkering: ${sub(m[1])}, ${m[2]}.`],
-  [/^Föreskrift: ([\s\S]*?)( Pris osäkert[\s\S]*)?$/, (m) => `Regulation: ${m[1]}${tail(m[2] ?? "")}`],
+  // sub(m[1]) måste översätta resten av notisen ("Alla dagar … P-avgift …",
+  // "Max 120 min · tisdag 08:00–16:00") – annars stannar föreskriftsdetaljerna
+  // i svenska även när rubriken "Föreskrift:" blivit "Regulation:".
+  [/^Föreskrift: ([\s\S]*?)( Pris osäkert[\s\S]*)?$/, (m) => `Regulation: ${sub(m[1])}${tail(m[2] ?? "")}`],
   [/^Laddkostnad enligt källan: (.+)$/, (m) => `Charging cost according to the source: ${m[1]}`],
   [/^Källans prisuppgift: (.+)$/, (m) => `The source's price statement: ${m[1]}`],
   [/^Stockholms stad · (.+)$/, (m) => `City of Stockholm · ${m[1]}`],
@@ -104,6 +111,9 @@ const PATTERNS: Pattern[] = [
   [/^(.+) kvar · Till (.+)$/, (m) => `${m[1]} left · To ${m[2]}`],
   [/^(\d+) min <i>·<\/i> (.+)$/, (m) => `${m[1]} min <i>·</i> ${m[2]}`],
   // Tider och avgifter
+  // "Max 120 min · tisdag 08:00–16:00" – veckodagen efter punkten måste
+  // översättas; den generella Max-mönstret under tar resten rå.
+  [/^Max (.+) · (måndag|tisdag|onsdag|torsdag|fredag|lördag|söndag) (.+)$/, (m) => `Max ${m[1]} · ${WEEKDAY_EN[m[2]]} ${m[3]}`],
   [/^Max (.+)$/, (m) => `Max ${m[1]}`],
   [/^Maxtid (.+) enligt skyltning · lägg till påminnelse$/, (m) => `Max time ${m[1]} according to signs · add a reminder`],
   [/^(\d+) platser$/, (m) => `${m[1]} spots`],
@@ -125,11 +135,14 @@ const PATTERNS: Pattern[] = [
   [/^Påminnelse (\d+) min innan avgiften ändras eller servicetiden börjar$/, (m) => `Reminder ${m[1]} min before the fee changes or the service time starts`],
   [/^Påminnelse på · (\d+) min innan avgiften ändras eller servicetiden börjar$/, (m) => `Reminder on · ${m[1]} min before the fee changes or the service time starts`],
   [/^Varnar (\d+) min innan avgiften ändras eller servicetiden börjar\. Appen måste vara öppen för systemnotisen\.$/, (m) => `Warns ${m[1]} min before the fee changes or the service time starts. The app must be open for the system notification.`],
-  [/^Servicetid (.+): (.+)\. Flytta bilen i tid\.$/, (m) => `Service time ${m[1]}: ${m[2]}. Move the car in time.`],
+  // sub på resten – annars stannar datum, "maj" och undantag ("utom under
+  // tiden udda veckor") i svenska efter den engelska veckodagen.
+  [/^Servicetid (.+): (.+)\. Flytta bilen i tid\.$/, (m) => `Service time ${sub(m[1])}: ${sub(m[2])}. Move the car in time.`],
   [/^Bilens plats sparades · (.+)$/, (m) => `Car location saved · ${sub(m[1])}`],
-  [/^Servicetid (måndag|tisdag|onsdag|torsdag|fredag|lördag|söndag) (.+)$/, (m) => `Service time ${({ måndag: "Monday", tisdag: "Tuesday", onsdag: "Wednesday", torsdag: "Thursday", fredag: "Friday", lördag: "Saturday", söndag: "Sunday" } as Record<string, string>)[m[1]]} ${m[2]}`],
-  [/^(.+) · Servicetid (.+)$/, (m) => `${sub(m[1])} · Service time ${m[2]}`],
-  [/^Nästa tolkade tillfälle: (.+)\. Gäller den markerade gatusträckan\.$/, (m) => `Next interpreted occasion: ${m[1]}. Applies to the marked street section.`],
+  [/^Servicetid (måndag|tisdag|onsdag|torsdag|fredag|lördag|söndag) (.+)$/, (m) => `Service time ${WEEKDAY_EN[m[1]]} ${sub(m[2])}`],
+  [/^(.+) · Servicetid (.+)$/, (m) => `${sub(m[1])} · Service time ${sub(m[2])}`],
+  // sub(m[1]) — "Idag 14:00–15:00"/"I morgon …" måste översättas också.
+  [/^Nästa tolkade tillfälle: (.+)\. Gäller den markerade gatusträckan\.$/, (m) => `Next interpreted occasion: ${sub(m[1])}. Applies to the marked street section.`],
   [/^(.+) sparad(?: · (.+))? – relevant filter är aktivt$/, (m) => `${m[1]} saved${m[2] ? ` · ${m[2]}` : ""} – the relevant filter is active`],
   [/^Favoriter, (\d+) sparade$/, (m) => `Favourites, ${m[1]} saved`],
   [/^Fordonsprofil, (.+)$/, (m) => `Vehicle profile, ${sub(m[1])}`],
@@ -164,6 +177,9 @@ const PATTERNS: Pattern[] = [
   [/^Enligt OpenStreetMap: (.+)$/, (m) => `According to OpenStreetMap: ${sub(m[1])}`],
   [/^Taxa (\d+) – just nu gratis$/, (m) => `Tariff ${m[1]} – free right now`],
   [/^Taxa (\d+) gäller för gatuparkeringen runtom – garaget har en egen avgift som källan inte uppger\.$/, (m) => `Tariff ${m[1]} applies to the street parking around it – the garage has its own fee, which the source does not state.`],
+  [/^Taxa (\d+) gäller för gatuparkeringen i området – garaget har en egen avgift som källan inte uppger\.$/, (m) => `Tariff ${m[1]} applies to the street parking in the area – the garage has its own fee, which the source does not state.`],
+  [/^OpenStreetMap anger att avgift finns men uppger inget belopp\.$/, () => "OpenStreetMap states that a fee applies but gives no amount."],
+  [/^OpenStreetMap anger (.+?) – parkeringsavgiften framgår inte\.$/, (m) => `OpenStreetMap states ${sub(m[1])} – the parking fee itself is not given.`],
   // Kombinerade etiketter ("Gata + Elbil", "Parkeringsgarage · Laddplats",
   // "Avstånd från kartans mitt") sätts ihop av delarna – annars blir det
   // kvar svenskt i engelska läget varje gång två översatta ord fogas ihop.
@@ -183,6 +199,9 @@ const PATTERNS: Pattern[] = [
   [/^(.+?) – anläggningens egen sida$/, (m) => `${sub(m[1])} – the facility's own page`],
   [/^Ingen plats matchar hela sökningen "(.+?)" – listan visar träffarna på "(.+?)"\. Avstånden räknas från närmaste träffen\.?(.*)$/, (m) => `No place matches the whole search "${m[1]}" – the list shows the hits for "${m[2]}". Distances are counted from the nearest match.${tail(m[3])}`],
   [/^Pris enligt Stockholm Parkering \(Stockholms stad\) f\u00f6r anläggning ([^:]+): (.+)\.$/, (m) => `Price per Stockholm Parkering (City of Stockholm) for facility ${m[1]}: ${sub(m[2])}.`],
+  // Generell variant efter den specifika "Pris enligt Stockholm Parkering …" ovan:
+  // "Pris enligt Parkaden AB (parkaden.se)" m.fl. ska också bli engelska.
+  [/^Pris enligt (.+)$/, (m) => `Price per ${sub(m[1])}`],
   [/^(\d+) sträckor$/, (m) => `${m[1]} sections`],
   [/^Gatuparkering · (\d+) sträckor$/, (m) => `Street parking · ${m[1]} sections`],
   [/^Parkeringsgarage · (\d+) sträckor$/, (m) => `Parking garage · ${m[1]} sections`],
@@ -207,8 +226,12 @@ const WORDS: [RegExp, string][] = [
   [/\bAlla dagar\b/g, "All days"], [/\bVardagar\b/g, "Weekdays"], [/\bvardagar\b/g, "weekdays"],
   [/\bLördagar\b/g, "Saturdays"], [/\blördagar\b/g, "Saturdays"], [/\bSöndagar\b/g, "Sundays"], [/\bsöndagar\b/g, "Sundays"],
   [/\bhelgdagar\b/g, "public holidays"], [/\bHelgdagar\b/g, "Public holidays"], [/\bdag före helgdag\b/g, "day before a public holiday"],
-  [/\bövrig tid\b/g, "other times"], [/\bdygnet runt\b/g, "around the clock"], [/\boch\b/g, "and"],
+  // \b funkar inte före ö (å/ä/ö räknas inte som \w i JavaScript) – därför
+  // teckenklassen \p{L} som vänstergräns, annars översätts "övrig tid" aldrig.
+  [/(?<![\p{L}])övrig tid/giu, "other times"], [/\bdygnet runt\b/g, "around the clock"], [/\boch\b/g, "and"],
   [/\bboende\b/g, "residents"], [/\bBoende\b/g, "Residents"],
+  // Frasen före det generella "endast": "…, P-avgift, endast besök".
+  [/\bendast besök\b/g, "visitors only"], [/\bEndast besök\b/g, "Visitors only"],
   [/\bendast\b/g, "only"], [/\bEndast\b/g, "Only"],
   [/\bP-avgift\b/g, "parking fee"], [/\bavgiftsfri\b/g, "free of charge"], [/\bAvgiftsfri\b/g, "Free of charge"],
   [/\breserverad\b/g, "reserved"], [/\bReserverad\b/g, "Reserved"],
@@ -220,6 +243,118 @@ const WORDS: [RegExp, string][] = [
   [/\bmåndag\b/g, "Monday"], [/\btisdag\b/g, "Tuesday"], [/\bonsdag\b/g, "Wednesday"],
   [/\btorsdag\b/g, "Thursday"], [/\bfredag\b/g, "Friday"], [/\blördag\b/g, "Saturday"], [/\bsöndag\b/g, "Sunday"],
   [/\bmån\b/g, "Mon"], [/\btis\b/g, "Tue"], [/\bons\b/g, "Wed"], [/\btor\b/g, "Thu"], [/\bfre\b/g, "Fri"],
+  // Stadens taxor, föreskrifter och servicetider: ord och fraser som återkommer i
+  // text utan heltalsmönster. Längre fraser före de kortare ord som ingår i dem.
+  // kr-enheter som post() inte känner igen ("kr/till 18:00", "kr/31 dygn").
+  [/kr\/till (\d{1,2}:\d{2})/g, "SEK until $1"],
+  [/kr\/1:a timme därefter/g, "SEK for the 1st hour, then"],
+  [/kr\/(\d+) timme därefter/g, "SEK for $1 hour, then"],
+  [/kr\/1:a timme\b/g, "SEK for the 1st hour"],
+  [/kr\/(\d+) timme/g, "SEK for $1 hour"],
+  [/kr\/(\d+) timmar/g, "SEK per $1 hours"],
+  [/kr\/(\d+) dygn/g, "SEK per $1 days"],
+  [/kr\/vecka\b/g, "SEK/week"], [/kr\/kväll\b/g, "SEK/evening"], [/kr\/natt\b/g, "SEK/night"],
+  [/kr\/dyr\b/g, "SEK/day"], [/kr\/darefter\b/g, "SEK thereafter"], [/kr\/kWh\b/g, "SEK/kWh"],
+  [/\bdärefter\b/g, "then"], [/\bDärefter\b/g, "Then"],
+  // \b före "timme" får inte slå mot snedstrecken i "kr/timme" – post() sköter
+  // kr/tim och kr/timme självt.
+  [/\btimmar\b/g, "hours"], [/(?<!\/)\btimme\b/g, "hour"],
+  // Veckodagsfraser i aktiva tider ("Lör-sön/helgdag", "Mån-lör").
+  [/\bLör-sön\/helgdag\b/g, "Sat-Sun/public holidays"],
+  [/\bLö\/sö\/helgdag\b/g, "Sat/Sun/public holidays"],
+  [/\bLör-sön\b/g, "Sat-Sun"],
+  [/\bMån-lör\b/g, "Mon-Sat"],
+  [/\bsön- och helgdag\b/g, "Sundays and public holidays"],
+  // Ordbytet "och"→"and" ovanför hinner korrumpera frasen innan den nås.
+  [/\bsön- and helgdag\b/g, "Sundays and public holidays"],
+  [/\bhelgdag\b/g, "public holiday"],
+  [/\bVardag\b/g, "Weekday"], [/\bvardag\b/g, "weekday"],
+  [/\bUtom\b/g, "Except"], [/\butom\b/g, "except"],
+  [/\bföre\b/g, "before"], [/\bFöre\b/g, "Before"],
+  [/\bklockan\b/g, "at"],
+  // Servicetiders undantag: "utom under tiden udda veckor 1 maj - 31 oktober".
+  [/utom under tiden/g, "except during"],
+  [/\bunder tiden\b/g, "during"],
+  [/\budda veckor\b/g, "odd weeks"], [/\bjämna veckor\b/g, "even weeks"],
+  [/\bveckor\b/g, "weeks"], [/\bvecka\b/g, "week"],
+  [/\bmaj\b/g, "May"], [/\bjuni\b/g, "June"], [/\bjuli\b/g, "July"],
+  [/\baugusti\b/g, "August"], [/\bseptember\b/g, "September"], [/\boktober\b/g, "October"],
+  [/\bnovember\b/g, "November"], [/\bdecember\b/g, "December"], [/\bjanuari\b/g, "January"],
+  [/\bfebruari\b/g, "February"], [/\bmars\b/g, "March"],
+  [/\b3:e\b/g, "3rd"], [/(\d+):e\b/g, "$1th"],
+  [/\binklusive\b/g, "including"], [/\binkl\b/g, "incl."],
+  [/\balla dagar\b/g, "all days"],
+  [/\beller\b/g, "or"],
+  [/\bIngen\b/g, "No"], [/\bingen\b/g, "no"],
+  [/\bboendeparkering\b/g, "resident parking"], [/\bBoendeparkering\b/g, "Resident parking"],
+  [/\btaxa\s+(\d+)/g, "tariff $1"], [/\bTaxa\s+(\d+)/g, "Tariff $1"],
+  [/\bAvgift\b/g, "Fee"], [/\bavgift\b/g, "fee"],
+  [/\bTaxa\b/g, "Tariff"], [/\btaxa\b/g, "tariff"],
+  [/\bstädning\b/g, "cleaning"],
+  [/\bAllmän\b/g, "General"], [/\ballmän\b/g, "general"],
+  [/\brörelsehindrad\b/g, "disabled"], [/\bRörelsehindrad\b/g, "Disabled"],
+  [/\bNej\b/g, "No"], [/\bJa\b/g, "Yes"], [/\bja\b/g, "yes"],
+  // Parkeringsformer i stadens taxlistor.
+  [/\bInfartsparkering\b/g, "Park-and-ride parking"],
+  [/\bDagparkering\b/g, "Day parking"],
+  [/\bPersonalparkering\b/g, "Staff parking"],
+  [/\bKvälls och nattparkering\b/g, "Evening and night parking"],
+  [/\bTidsreglerat parkerings-\/stoppförbud\b/g, "Time-restricted parking and stopping ban"],
+  [/\bparkering\b/g, "parking"], [/\bParkering\b/g, "Parking"],
+  // Versala veckodagar: subci kapitaliserar första ordet i en deltext.
+  [/\bMåndag\b/g, "Monday"], [/\bTisdag\b/g, "Tuesday"], [/\bOnsdag\b/g, "Wednesday"],
+  [/\bTorsdag\b/g, "Thursday"], [/\bFredag\b/g, "Friday"], [/\bLördag\b/g, "Saturday"], [/\bSöndag\b/g, "Sunday"],
+  [/\bMån\b/g, "Mon"], [/\bTis\b/g, "Tue"], [/\bOns\b/g, "Wed"], [/\bTor\b/g, "Thu"],
+  [/\bFre\b/g, "Fri"], [/\bLör\b/g, "Sat"], [/\bSön\b/g, "Sun"],
+  // Ord som återkommer i korta pris- och regeltexter utan heltalsmönster.
+  [/\bfri\b/g, "free"], [/\bfritt\b/g, "free"], [/\bFritt\b/g, "Free"],
+  [/\bfria\b/g, "free"], [/\bFria\b/g, "Free"],
+  [/\bmed\b/g, "with"],
+  [/\bdagar\b/g, "days"], [/\bdag\b/g, "day"], [/\bDag\b/g, "Day"],
+  [/\bhelg\b/g, "weekend"], [/\bHelg\b/g, "Weekend"],
+  [/\bute\b/g, "outdoors"],
+  [/(?<!kr\/)\bdygn\b/g, "day"],
+  [/\bkameraparkering\b/g, "camera parking"], [/\bKameraparkering\b/g, "Camera parking"],
+  [/\bskyltningen\b/g, "the signage"], [/\bskyltning\b/g, "signage"], [/\bSkyltning\b/g, "Signage"],
+  [/\binfart\b/g, "entrance"], [/\bInfart\b/g, "Entrance"],
+  [/\benligt\b/g, "according to"], [/\bEnligt\b/g, "According to"],
+  [/\bgatumarkeringen\b/g, "the street marking"], [/\bgatumarkering\b/g, "street marking"],
+  [/\bparkeringsgarage\b/g, "parking garage"], [/\bParkeringsgarage\b/g, "Parking garage"],
+  [/\bi\b/g, "in"], [/\bpå\b/g, "on"],
+  [/\bfrån\b/g, "from"], [/\bFrån\b/g, "From"],
+  [/\butan\b/g, "without"], [/\bUtan\b/g, "Without"],
+  [/\bvid\b/g, "at"], [/\befter\b/g, "after"], [/\bEfter\b/g, "After"],
+  [/\bgratis\b/g, "free"], [/\bGratis\b/g, "Free"],
+  [/\bpriset\b/g, "the price"], [/\bpris\b/g, "price"], [/\bPris\b/g, "Price"],
+  [/\bär\b/g, "is"], [/\bÄr\b/g, "Is"],
+  [/\binte\b/g, "not"], [/\bInte\b/g, "Not"],
+  [/\bhär\b/g, "here"], [/\bHär\b/g, "Here"],
+  [/\bplatsen\b/g, "the place"], [/\bplats\b/g, "spot"], [/\bPlats\b/g, "Spot"],
+  [/\bparkeringsklubb\b/g, "parking club"],
+  [/\bkundklubb\b/g, "loyalty club"], [/\bklubb\b/g, "club"], [/\bKlubb\b/g, "Club"],
+  [/\bSe\b/g, "See"], [/\bse\b/g, "see"],
+  [/\böppen\b/g, "open"], [/\bÖppen\b/g, "Open"], [/\böppet\b/g, "open"], [/\bÖppet\b/g, "Open"],
+  [/\bplatser\b/g, "spaces"], [/\bPlatser\b/g, "Spaces"],
+  [/\bverifierad\b/g, "verified"], [/\bverifierat\b/g, "verified"], [/\bVerifierad\b/g, "Verified"],
+  [/\bkontrollera\b/g, "check"], [/\bKontrollera\b/g, "Check"],
+  [/\baktuell\b/g, "current"], [/\bAktuell\b/g, "Current"],
+  [/\bmedlemmar\b/g, "members"],
+  [/\blängre\b/g, "longer"], [/\bLängre\b/g, "Longer"],
+  [/\btid\b/g, "time"], [/\bTid\b/g, "Time"],
+  [/\binom\b/g, "within"], [/\bInom\b/g, "Within"],
+  [/\bbetalautomat\b/g, "payment machine"], [/\bautomat\b/g, "machine"],
+  [/\bzon\b/g, "zone"], [/\bZon\b/g, "Zone"],
+  [/\bvälj\b/g, "choose"], [/\bVälj\b/g, "Choose"],
+  [/\butomhus\b/g, "outdoors"], [/\bgaragetak\b/g, "garage roof"],
+  [/\böverskjutande\b/g, "exceeding"], [/\bÖverskjutande\b/g, "Exceeding"],
+  [/\bkopplat\b/g, "linked"],
+  [/\bev\./g, "any"], [/\bmaxtid\b/g, "max time"],
+  [/\bBetala\b/g, "Pay"], [/\bbetalas\b/g, "is paid"],
+  [/\bStöder\b/g, "Supports"],
+  // formatServiceOccurrence i App.tsx.
+  [/\bPågår nu till\b/g, "Running until"],
+  [/\bI morgon\b/g, "Tomorrow"], [/\bIdag\b/g, "Today"], [/\bidag\b/g, "today"],
+  [/\bkvar\b/g, "left"],
 ];
 const wordwise = (value: string) => WORDS.reduce((text, [pattern, to]) => text.replace(pattern, to), value);
 
