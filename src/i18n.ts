@@ -194,6 +194,8 @@ const PATTERNS: Pattern[] = [
   [/^Träffar på "(.+?)" – avstånden räknas från närmaste träffen\.?(.*)$/, (m) => `Matches for "${m[1]}" – distances are counted from the nearest match.${tail(m[2])}`],
   [/^Träffar på "(.+?)" – avstånden räknas från "(.+?)"\.?(.*)$/, (m) => `Matches for "${m[1]}" – distances are counted from "${m[2]}".${tail(m[3])}`],
   [/^Inga platser matchar (.+)$/, (m) => `No places match ${sub(m[1])}`],
+  // Två taxor i listan måste översättas hela – den generella raden nedan lämnar annars "och 12 garage har" kvar.
+  [/^(\d+) garage har (\d+(?:,\d+)?) kr\/tim och (\d+) garage har (\d+(?:,\d+)?) kr\/tim – beloppen kommer från Stockholms stads taxelista, per anläggning\.$/, (m) => `${m[1]} garages charge ${m[2]} SEK/h and ${m[3]} garages charge ${m[4]} SEK/h – the amounts come from the City of Stockholm's tariff list, per facility.`],
   [/^(\d+) garage har (.+?) – beloppen kommer från Stockholms stads taxelista, per anläggning\.$/, (m) => `${m[1]} garages are ${m[2]} – the amounts come from the City of Stockholm's tariff list, per facility.`],
   [/^Ingen plats matchar hela sökningen "(.+)" – listan visar träffarna på "(.+)"\.$/, (m) => `No place matches the whole search "${m[1]}" – the list shows the hits for "${m[2]}".`],
   [/^Taxor enligt (.+)$/, (m) => `Rates per ${sub(m[1])}`],
@@ -221,6 +223,10 @@ const PATTERNS: Pattern[] = [
   [/^Källan anger (\d+) laddplatser och listar (\d+) med kontaktuppgift – de resta saknar uppgift i källan\.$/, (m) => `The source states ${m[1]} charging spots and lists ${m[2]} with connector details; the rest are unspecified in the source.`],
   [/^Timtaxa publiceras inte – priset nedan gäller abonnemang\.$/, () => "No hourly rate is published – the price below is a subscription."],
   [/^Taxan för området gäller gatuparkeringen runtom – garaget har en egen avgift som källan inte uppger\.$/, () => "The area tariff applies to the street parking around it – the garage has its own fee, which the source does not state."],
+  // Listrubriker med område: "Garage nära Slussen", "Gata nära Vasastan". Sist i listan
+  // så att "Parkeringar nära … har hämtats" och "Nära …" fortsatt matchar först.
+  [/^(.+) nära (.+)$/, (m) => `${sub(m[1])} near ${m[2]}`],
+  // Delade taxor i listan: "15 garage har 60 kr/tim och 12 garage har 95 kr/tim – …"
 ];
 
 // Föreskriftstexter från stadens öppna data (t.ex. "Alla dagar 00:00-24:00") översätts ordvis.

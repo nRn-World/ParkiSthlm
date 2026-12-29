@@ -1095,6 +1095,9 @@ function cleanChargerName(value: string | undefined): string {
     // Skiljetecknet före ("…, Garage") visar att ordet är en fältetikett, inte en
     // del av namnet – "Viking P-Hus" och "Åsgärdet Garage" behåller sitt.
     .replace(/([\p{L}\p{N}])[-\u2013]\s+(?=[A-Z\u00c5\u00c4\u00d6])/gu, "$1 ")
+    // Källfältet kan ha ett postnummer-liknande suffix efter ett tankstreck:
+    // "Bromstensvägen 30 - 10-Spånga". Orten finns redan i kortet, så suffixet tas bort.
+    .replace(/\s+[-\u2013]\s+\d{1,4}-\p{L}[\p{L}\s]*$/u, "")
     .replace(/\s{2,}/g, " ")
     .trim();
   return cleaned.length >= 3 ? cleaned : raw;
@@ -4642,7 +4645,7 @@ function App() {
       }>;
       if (requestId !== geocodeRequestRef.current) return;
       const hasHouseNum = /^\s*.+\s+\d+\s*$/.test(value);
-      const seen = new Set<string>();
+      const kept: { label: string; lat: number; lng: number }[] = [];
       const locations = result.flatMap((item) => {
         const raw = item.display_name.replace(/, Sverige$/, "");
         const parts = raw.split(",").map((s) => s.trim());
@@ -4661,10 +4664,15 @@ function App() {
         // Samma plats slås ihop, men två anläggningar med lika namn och olika
         // koordinater (Arlanda P1 och P2, ~200 m isär) är två förslag – inte ett.
         // Tidigare slog namnet ensamt ihop allt, vilket gav 3 rader av 5 platser.
-        const key = `${name.toLowerCase()}|${Number(item.lat).toFixed(3)}|${Number(item.lon).toFixed(3)}`;
-        if (seen.has(key)) return [];
-        seen.add(key);
-        return [{ name, lat: Number(item.lat), lng: Number(item.lon), type: item.type }];
+        // Geokodaren ger ibland flera punkter för samma gata ("Slussen, Katarinavägen"
+        // två gånger). Samma namn oavsett versal inom ~2 km är ett förslag; samma namn
+        // längre bort är en annan plats och behålls.
+        const label = name.toLowerCase().replace(/\s+/g, " ").trim();
+        const lat = Number(item.lat);
+        const lng = Number(item.lon);
+        if (kept.some((other) => other.label === label && distanceKm([other.lat, other.lng], [lat, lng]) < 2)) return [];
+        kept.push({ label, lat, lng });
+        return [{ name, lat, lng, type: item.type }];
       });
       setSearchLocations(locations);
       if (locations.length === 0 && !quiet) {
@@ -5971,7 +5979,9 @@ function App() {
   const displayResults = useMemo(() => {
     const signatureOf = (place: ParkingPlace) => {
       const copy = placeListCopy(place);
-      return `${copy.heading}\u0000${copy.detail}\u0000${place.free ? "free" : place.tariff ?? normalize(place.priceText).slice(0, 24)}\u0000${place.kind}`;
+      // Skiftläge ignoreras: "Spånga Torg" och "Spånga torg" är samma plats. Pris och
+      // slag ingår fortfarande, så olika påståenden blir kvar som egna kort.
+      return `${copy.heading.toLowerCase()}\u0000${copy.detail.toLowerCase()}\u0000${place.free ? "free" : place.tariff ?? normalize(place.priceText).slice(0, 24)}\u0000${place.kind}`;
     };
     const positions = new Map<string, number>();
     const grouped: typeof sortedResults = [];
@@ -6545,9 +6555,6 @@ function App() {
                 <p className="place-price-note place-rate-list">
                   <strong>{`Taxor enligt ${selectedParking.rateSource ?? "Stockholm Parkering"}`}</strong>
                   <span>{selectedParking.rateList?.join(" \u00b7 ")}</span>
-                  {selectedParking.facilityUrl ? (
-                    <a href={selectedParking.facilityUrl} target="_blank" rel="noreferrer">{`${selectedParking.rateSource ?? "Stockholm Parkering"} – anläggningens egen sida`}</a>
-                  ) : null}
                 </p>
               ) : null}
               {selectedGarageZoneNote ? <p className="place-price-note">{selectedGarageZoneNote}</p> : null}
