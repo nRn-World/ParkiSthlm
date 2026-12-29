@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { matchesParkingFilters, matchesSearchText, parseSearchQuery, searchRelevance } from "../src/parking-filter-logic.mjs";
+import { buildSearchPlan, matchesParkingFilters, matchesSearchText, parseSearchQuery, searchRelevance } from "../src/parking-filter-logic.mjs";
 
 const isGarage = (place) => place.kind === "garage";
 const isEv = (place) => (place.evSpaces ?? 0) > 0;
@@ -51,4 +51,12 @@ assert.equal(searchRelevance({ name: "Konserthusgaraget" }, "Konserthusgaraget")
 assert.equal(searchRelevance({ name: "Konserthusgaraget" }, "Konserthus g"), 1, "namn som börjar på prefixet rangeras högt");
 assert.ok(searchRelevance({ name: "Konserthusgaraget" }, "Konserth") < searchRelevance({ name: "Klarabergsviadukten" }, "Konserth"), "namnträff slår adressträff");
 
-console.log("Alla 30 kompositionstester för parkeringsfilter godkända.");
+// --- buildSearchPlan: okända namn ger ingen ersättningsträff ---
+const ymervagen = { name: "Publik laddning", address: "Ymervägen 55", area: "Djursholm", kind: "charger", free: false };
+const hornsgatan = { name: "Hornsgatan", address: "Hornsgatan 15", area: "Södermalm", kind: "street", free: false };
+assert.equal(buildSearchPlan([ymervagen], "RB Ymer").partial, false, "okänt ord (RB) släpps inte tyst – 'Ymer' är inte 'RB Ymer'");
+assert.equal(buildSearchPlan([ymervagen], "RB Ymer").phrase, "RB Ymer", "frasen förblir den sökta");
+assert.equal(buildSearchPlan([hornsgatan, ymervagen], "Hornsgatan 15").partial, false, "fullt matchande fras är inte partiell");
+assert.deepEqual(buildSearchPlan([hornsgatan, ymervagen], "Hornsgatan 99"), { phrase: "Hornsgatan", partial: true, dropped: ["99"] }, "husnummer får släppas, så adressen visar gatan");
+
+console.log("Alla kompositionstester för parkeringsfilter godkända.");

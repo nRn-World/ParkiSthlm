@@ -51,6 +51,16 @@ export function buildSearchPlan(places, query) {
   if (tokens.length < 2 || places.some((place) => matchesSearchText(place, phrase))) {
     return { phrase, partial: false, dropped: [] };
   }
+  // Ett ord som bara finns i söktexten (t.ex. "RB" i "RB Ymer") får inte släppas
+  // tyst: då står "Ymer" (en gata) för en plats som inte finns. Bara siffror
+  // (husnummer) och ord som förekommer som hela ord i förteckningen får släppas.
+  const wordsInRecords = new Set();
+  for (const place of places) {
+    for (const word of haystackFor(place).split(/[^\p{L}\p{N}]+/u)) {
+      if (word) wordsInRecords.add(word);
+    }
+  }
+  const droppable = (token) => /^\d+$/.test(token) || wordsInRecords.has(normalize(token));
   const tries = [];
   for (let i = 0; i < tokens.length; i += 1) tries.push([i]);
   if (tokens.length > 2) {
@@ -61,6 +71,7 @@ export function buildSearchPlan(places, query) {
   const weight = (indices) => indices.reduce((sum, index) => sum + tokens[index].length, 0);
   tries.sort((first, second) => weight(first) - weight(second) || first.length - second.length);
   for (const drop of tries) {
+    if (!drop.every((index) => droppable(tokens[index]))) continue;
     const candidate = tokens.filter((_, index) => !drop.includes(index)).join(" ");
     if (!candidate.split(/\s+/).some((token) => token.length >= 3)) continue;
     const hits = places.filter((place) => matchesSearchText(place, candidate));

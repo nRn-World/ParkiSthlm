@@ -4812,13 +4812,6 @@ function App() {
     return "";
   };
 
-  // Träffarnas sort sägs även i listan, inte bara i en notis som hinner försvinna:
-  // Robin saknade "Träffarna är laddplatser" över huvud taget i den levande vyn.
-  const searchKindCaveat = useMemo(() => {
-    if (!searchText.trim()) return "";
-    return hitKindHint(searchMatches.slice(0, 12).map((match) => match.place)).replace(/^\.\s*/, "");
-  }, [searchMatches, searchText]);
-
   const handleSearch = async (event: FormEvent) => {
     event.preventDefault();
     const value = query.trim();
@@ -4936,7 +4929,8 @@ function App() {
           setDistanceFromHit(false);
           mapRef.current?.flyTo({ center: toLngLat([anchor.lat, anchor.lng]), zoom: 16, duration: 1150 });
           setPanelOpen(true);
-          showNotice(`Träffar på "${value}" – avstånden räknas från "${placePart}"${hitKindHint(comboMatches.map((match) => match.place))}`);
+          // Inga antal i notisen – listan räknar dem mot displayResults.
+          showNotice(`Träffar på "${value}" – avstånden räknas från "${placePart}"`);
         } else if (online) {
           // Inga lokala träffar på platsdelen – låt adressuppslaget ta över i
           // stället för att påstå att inget finns ("Gratis Sveavägen" osv).
@@ -5000,7 +4994,9 @@ function App() {
       mapRef.current?.flyTo({ center: toLngLat([closest.lat, closest.lng]), zoom: 16, duration: 1150 });
       // Detaljen öppnas MEDVETET inte: den döljer listan och dess antal.
       setPanelOpen(true);
-      showNotice(`Träffar på "${value}" – avstånden räknas från närmaste träffen${hitKindHint(textMatches.slice(0, 12).map((match) => match.place))}`);
+      // Notisen nämner inga antal: listans rubrik och förbehåll räknar
+      // displayResults, och ett tal i en notis skulle kunna motsäga dem.
+      showNotice(`Träffar på "${value}" – avstånden räknas från närmaste träffen`);
       return;
     }
     // Ett enda ord som ingen förteckning innehåller ("RB Ymer") får inte lämna
@@ -5029,7 +5025,9 @@ function App() {
         setDistanceFromHit(true);
         mapRef.current?.flyTo({ center: toLngLat([closest.lat, closest.lng]), zoom: 16, duration: 1150 });
         setPanelOpen(true);
-        showNotice(`Ingen plats matchar hela sökningen "${value}" – listan visar träffarna på "${plan.phrase}". Avstånden räknas från närmaste träffen${hitKindHint(partialMatches.slice(0, 12).map((match) => match.place))}`);
+        // Antalen står bara i listan (searchKindCaveat mot displayResults) –
+        // en notis med egna siffror skulle kunna motsäga rubriken på samma skärm.
+        showNotice(`Ingen plats matchar hela sökningen "${value}" – listan visar träffarna på "${plan.phrase}". Avstånden räknas från närmaste träffen`);
         if (online) void geocodeSearchLocations(value, true);
         return;
       }
@@ -5990,6 +5988,16 @@ function App() {
     });
     return grouped;
   }, [sortedResults]);
+
+  // Träffarnas sort sägs även i listan, inte bara i en notis som hinner försvinna:
+  // Robin saknade "Träffarna är laddplatser" över huvud taget i den levande vyn.
+  // Räknat över SAMMA mängd som rubriken ("N platser") – en delmängd eller ett
+  // annat urval gav "23 platser" med "7 laddplatser och5 andra platser" (=12)
+  // på samma skärm, och siffror som motsäger varandra får aldrig synas tillsammans.
+  const searchKindCaveat = useMemo(() => {
+    if (!searchText.trim()) return "";
+    return hitKindHint(displayResults.map((match) => match.place)).replace(/^\.\s*/, "");
+  }, [displayResults, searchText]);
 
   // Flera stadsgarage har samma besökstaxa, vilket ser ut som en kopierad siffra.
   // Beloppen finns per anläggning i Stockholms stads taxelista – det sägs ut i
