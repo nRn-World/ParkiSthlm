@@ -79,13 +79,19 @@ export const PUBLIC_FACILITY_SOURCES: PublicFacilitySource[] = [
     operator: "Helio",
     address: "Peter Myndes Backe 16",
     area: "Slussen",
-    note: "Helio Slussen publicerar endast månadshyra för garageplats (Peter Myndes Backe 16), ingen besökstaxa – avgiften anges vid infarten.",
+    priceText: "Månadshyra från 3 500 kr/månad ex moms",
+    rateList: ["Garageplats Slussen: från 3 500 kr/månad ex moms (månadshyra, ingen besökstaxa)"],
+    rateSource: "Helio",
+    facilityUrl: "https://helio.se/sv/garageplats-stockholm/",
+    note: "Helio publicerar ingen besökstaxa – priset är månadshyra för en garageplats, från 3 500 kr/månad ex moms (helio.se, kontrollerad 2026-12-23). Helios garageplatssida anger garaget som Peter Myndes Backe 14. Avgiften för tillfälligt besök anges vid infarten.",
   },
   {
     // Öppna data för P-hus Slussen finns inte i stadens förteckning.
     match: /^p-hus slussen$/i,
     operator: "Stockholm Parkering",
-    note: "Stockholm Parkering står som operatör i OpenStreetMap men anläggningen finns inte i stadens publika förteckning över besöksparkering – därför ingen verifierad taxa. Adress saknas i källan.",
+    priceText: "Pris osäkert",
+    facilityUrl: "https://www.stockholmparkering.se/",
+    note: "Stockholm Parkering står som operatör i OpenStreetMap, men ingen besökstaxa för P-hus Slussen kunde verifieras (kontrollerad 2026-12-23): Stockholm Parkerings anläggningssida gick inte att läsa, och övriga källor är från 2016–2018 och säger att garaget varit stängt för ombyggnad. Adress saknas i källan. Kontrollera status och skylt på plats innan du kör dit.",
   },
   {
     // Gallerian, P-Hus (anläggning 100001) – besökstaxa ur stadens parkeringsdata.
@@ -1735,6 +1741,30 @@ export const PUBLIC_FACILITY_SOURCES: PublicFacilitySource[] = [
     priceText: "Pris osäkert",
     facilityUrl: "https://www.aimopark.se/en/cities/solna/p-hus-framstegsgatan/",
     note: "Nya Karolinskas parkeringshus (Aimo,763 platser, fri höjd2,1 m, öppet dygnet runt) har inget publicerat korttidspris. Locum (Region Stockholm) anger30 kr/tim för besökare vid Solna sjukhusområde, och Aimos uteparkering bredvid (zon3502, Gävlegatan51) kostar30 kr/1h med max3h parkeringstid – men priset för garaget är inte publicerat, skylten gäller.",
+  },
+  {
+    // Swedavia Arlanda – "Långtid" i den officiella prislistan (kontrollerad 2026-12-23).
+    match: /^p2 beta långtidsparkering/i,
+    operator: "Swedavia",
+    address: "Stockholm Arlanda Airport",
+    area: "Arlanda",
+    priceText: "899 kr/vecka utan förbokning",
+    rateList: [
+      "Långtid utan förbokning 899 kr/vecka",
+      "Abonnemang 1 408 kr/månad ex moms",
+    ],
+    rateSource: "Swedavia",
+    facilityUrl: "https://www.swedavia.se/arlanda/parkering/parkeringar-priser/",
+    note: "Swedavias officiella prislista (kontrollerad 2026-12-23). Bussen till och från P2 Beta stannar vid Terminal 2 och 4; gångtiden till Terminal 5 är cirka 7 minuter.",
+  },
+  {
+    // Swedavias prislista (2026-12-23) nämner inte P1 Långtidsparkering – bara P2 Beta och P3 Alfa.
+    match: /^p1 långtidsparkering/i,
+    operator: "Swedavia",
+    area: "Arlanda",
+    priceText: "Pris osäkert",
+    facilityUrl: "https://www.swedavia.se/arlanda/parkering/parkeringar-priser/",
+    note: "P1 Långtidsparkering finns inte i Swedavias officiella prislista (kontrollerad 2026-12-23), som bara visar P2 Beta och P3 Alfa som långtid. Tredjepartsuppgifter om P1 är gamla eller motstridiga, så ingen taxa är verifierad – kontrollera med Swedavia innan du parkerar.",
   },
 ];
 

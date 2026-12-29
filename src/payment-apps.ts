@@ -224,6 +224,7 @@ export function resolveParkingPaymentGuide(
       note: "Kontrollera områdeskoden på skylten vid infarten innan du startar parkeringen.",
       free: false,
       apps: pickApps(detected.apps),
+      facilityUrl: place.facilityUrl,
     };
   }
 
@@ -235,6 +236,7 @@ export function resolveParkingPaymentGuide(
       note: "Parkster (konto) och ePARK (BankID) har 0 kr serviceavgift. Zonkoden på skylten avgör.",
       free: false,
       apps: pickApps(STOCKHOLM_OFFICIAL_APPS),
+      facilityUrl: place.facilityUrl,
     };
   }
 
@@ -245,5 +247,6 @@ export function resolveParkingPaymentGuide(
     note: "Operatör saknas för denna plats i kartdatan – kontrollera skylten på plats för zonkod och app.",
     free: false,
     apps: pickApps(["easypark", "parkster"]),
+    facilityUrl: place.facilityUrl,
   };
 }
