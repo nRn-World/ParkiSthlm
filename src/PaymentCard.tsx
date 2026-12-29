@@ -77,7 +77,7 @@ export function PaymentCard({ place, tariff, openExternalUrl }: PaymentCardProps
 
   return (
     <div className="payment-card">
-      <small>Betala parkering · {guide.operatorLabel}</small>
+      <small>{`Betala parkering · ${guide.operatorLabel}`}</small>
       <strong>{guide.headline}</strong>
 
       {!guide.free && supportedApps.length > 0 ? (
@@ -120,7 +120,7 @@ export function PaymentCard({ place, tariff, openExternalUrl }: PaymentCardProps
             onClick={() => setShowUnsupported((open) => !open)}
           >
             <Ban size={13} />
-            Gäller ej här ({unsupportedApps.length})
+            {`Gäller ej här (${unsupportedApps.length})`}
             {showUnsupported ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
           </button>
           {showUnsupported ? (
@@ -142,7 +142,7 @@ export function PaymentCard({ place, tariff, openExternalUrl }: PaymentCardProps
       {guide.facilityUrl ? (
         <div className="payment-actions">
           <button type="button" onClick={() => void openExternalUrl(guide.facilityUrl!)}>
-            <ExternalLink size={14} /> Anläggningsinfo
+            <ExternalLink size={14} /> {"Anläggningsinfo"}
           </button>
         </div>
       ) : null}

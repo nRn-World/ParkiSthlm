@@ -849,6 +849,27 @@ a:focus-visible {
   color: #7d8d9b;
 }
 
+/* Statisk granskning vid 320/375/390 px (ej körd i webbläsare): på smala skärmar
+   får prisetiketten, "·"-fragmenten och avståndsreferensen radbryta i stället för
+   att klippas med ellips eller skjutas utanför kortet (listan har overflow-x:hidden,
+   så en nowrap-text som är för bred blir en halv text vid kanten). Avståndsblocket
+   får högst 36 % av kortet, så textkolumnen aldrig trycks ihop till en smal remsa. */
+@media (max-width: 420px) {
+  .parking-result .result-copy b,
+  .parking-result .result-copy i,
+  .parking-result .dist-ref {
+    overflow: visible;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    white-space: normal;
+  }
+
+  .parking-result .result-distance {
+    max-width: 36%;
+    text-align: right;
+  }
+}
+
 /* Sorteringen använder samma språk som snabbfiltren så att panelen känns enhetlig. */
 .results-sort {
   display: flex;
