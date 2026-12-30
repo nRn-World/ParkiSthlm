@@ -172,7 +172,8 @@ export function resolveParkingPaymentGuide(
     return {
       operatorLabel: place.operator || "Kort / betalautomat",
       headline: "Ingen parkeringsapp – betala i automat eller online",
-      note: place.note,
+      // Platsens anteckning visas redan en gång ovanför betalningen – inte två gånger.
+      note: "",
       free: false,
       apps: [],
     };

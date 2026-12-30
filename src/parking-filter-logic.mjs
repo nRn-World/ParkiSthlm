@@ -171,6 +171,18 @@ export function matchesParkingFilters(place, {
 }
 
 /**
+ * Platstyps-filter (garage och gatuparkering) är alternativ, inte villkor som
+ * utesluter varandra: en plats är en garageplats ELLER en gatuplats. Med båda
+ * valda visas därför bägge typerna. Attributfilter (gratis, el, tariff m.fl.)
+ * kombineras fortsatt med OCH och påverkas inte av detta.
+ */
+export function matchesPlaceTypeFilters(place, activeFilters, { isGarage, isStreet }) {
+  const types = (activeFilters ?? []).filter((filter) => filter === "garage" || filter === "street");
+  if (types.length === 0) return true;
+  return types.some((filter) => (filter === "garage" ? isGarage(place) : isStreet(place)));
+}
+
+/**
  * Tar bort filterordet som inleder en sökning och lämnar platsdelen som den
  * skrevs: "Garage Vasastaden" → "Vasastaden", "gratis nu" → "", "Sveavägen" →
  * "Sveavägen". Skiftläget bevaras – användarens egen text får stå kvar i
@@ -186,4 +198,100 @@ export function stripSearchFilterWord(raw) {
     .slice(1)
     .filter((word) => !SEARCH_STOPWORDS.has(normalize(word)))
     .join(" ");
+}
+
+// --- Samma plats i listan (sökning nära en plats) ---
+// Två kort är samma plats när de heter lika (skiftläge ignoreras) eller när det
+// ena kortets namn är det andra kortets adress (Parkering Sotingeplan och
+// Parkering för rörelsehindrade på Sotingeplan), inom 100 m, och båda är gatu-
+// eller markparkering. Generiska namn ger aldrig en nyckel – då slås inte olika
+// platser ihop bara för att de heter "Avgiftsfri parkering".
+const SAME_SPOT_METRES = 100;
+const GENERIC_SPOT_NAME = /^(parkering|avgiftsfri parkering|parkering for rorelsehindrade|p-plats|parkeringsplats)$/;
+
+function spotNameKey(place) {
+  const name = normalize(place.name ?? "").replace(/^parkering\s+/, "").trim();
+  return name && !GENERIC_SPOT_NAME.test(name) ? name : "";
+}
+
+function spotAddressKey(place) {
+  const address = normalize(place.address ?? "");
+  return address && !/\d/.test(address) && address !== "adress saknas" ? address : "";
+}
+
+function metresBetween(first, second) {
+  const toRad = (value) => (value * Math.PI) / 180;
+  const dLat = toRad(second.lat - first.lat);
+  const dLng = toRad(second.lng - first.lng);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(first.lat)) * Math.cos(toRad(second.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+// Arlanda P1 Långtidsparkering står i källorna under två namn – samma anläggning.
+function facilityKey(place) {
+  const name = normalize(place.name ?? "").replace(/\s+(?:at|vid)\s.*$/, "").trim();
+  return name === "langtidsparkering p1" ? "p1 langtidsparkering" : name;
+}
+
+export function isSameSpot(first, second) {
+  const facility = facilityKey(first);
+  if (facility === "p1 langtidsparkering" && facility === facilityKey(second)) {
+    return metresBetween(first, second) <= 1000;
+  }
+  const streetLike = (place) => place.kind === "street" || place.kind === "surface";
+  if (!streetLike(first) || !streetLike(second)) return false;
+  if (metresBetween(first, second) > SAME_SPOT_METRES) return false;
+  const firstName = spotNameKey(first);
+  const secondName = spotNameKey(second);
+  // Allmän ytparkering och gatuparkering på samma plats hålls isär när källorna är överens
+  // (t.ex. "Spånga torg", gratis yta, och "Spånga Torg", gratis gata med handikappplats: två kort).
+  // Är de oeniga om avgiften slås de ihop, så att kortet visar båda påståendena.
+  if (first.kind !== second.kind && first.free === second.free) return false;
+  return (firstName !== "" && firstName === secondName)
+    || (firstName !== "" && firstName === spotAddressKey(second))
+    || (secondName !== "" && secondName === spotAddressKey(first));
+}
+
+/**
+ * Slår ihop två kort för samma plats. Stadens föreskrift är basen när den finns
+ * (den har rörelsehindrat-platser och områdesnamn). Namnet byts bara från ett
+ * generiskt namn till ett riktigt. Säger källorna olika om avgiftsfri eller inte
+ * blir priset "Pris osäkert" och noten säger att källorna är oense – aldrig ett val.
+ */
+export function mergeSameSpot(first, second) {
+  const base = second.source === "stockholm-open-data" && first.source !== "stockholm-open-data" ? second : first;
+  const other = base === first ? second : first;
+  const agree = Boolean(first.free) === Boolean(second.free);
+  const merged = {
+    ...base,
+    name: GENERIC_SPOT_NAME.test(normalize(base.name ?? "")) && !GENERIC_SPOT_NAME.test(normalize(other.name ?? "")) ? other.name : base.name,
+    address: base.address && base.address !== "Adress saknas" ? base.address : other.address,
+    area: base.area && normalize(base.area) !== "stockholm" ? base.area : other.area,
+    free: agree ? base.free : false,
+    priceText: agree ? base.priceText : "Pris osäkert – källorna är oense om avgiften",
+    disabledSpaces: Math.max(first.disabledSpaces ?? 0, second.disabledSpaces ?? 0) || undefined,
+    mcSpaces: Math.max(first.mcSpaces ?? 0, second.mcSpaces ?? 0) || undefined,
+    evSpaces: Math.max(first.evSpaces ?? 0, second.evSpaces ?? 0) || undefined,
+    tariff: base.tariff ?? other.tariff,
+  };
+  if (!agree) {
+    const baseNote = (base.note ?? "").trim();
+    const lead = baseNote && !/[.!?]$/.test(baseNote) ? `${baseNote}.` : baseNote;
+    merged.note = `${lead} Källorna är oense om avgiften: OpenStreetMap och stadens föreskrift anger olika uppgifter. Skyltningen på platsen gäller.`.trim();
+  }
+  return merged;
+}
+
+/** Slår ihop kort (med .place) som är samma plats; ordningen och första avståndet behålls. */
+export function mergeSameSpotMatches(matches) {
+  const out = [];
+  for (const match of matches) {
+    const at = out.findIndex((other) => isSameSpot(other.place, match.place));
+    if (at < 0) {
+      out.push({ ...match });
+      continue;
+    }
+    out[at] = { ...out[at], place: mergeSameSpot(out[at].place, match.place) };
+  }
+  return out;
 }
