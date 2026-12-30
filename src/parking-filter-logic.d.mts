@@ -16,6 +16,34 @@ export interface ParkingFilterOptions<T extends ParkingFilterPlace> {
   query?: string;
 }
 
+/**
+ * Platstyps-filter (garage och gata) är alternativ: en plats matchar om den är
+ * garage ELLER gatuplats när båda är valda. Övriga filter kombineras med OCH.
+ */
+export function matchesPlaceTypeFilters<T extends ParkingFilterPlace>(
+  place: T,
+  activeFilters: readonly (string | number)[],
+  predicates: { isGarage: (place: T) => boolean; isStreet: (place: T) => boolean },
+): boolean;
+
+export interface SpotPlace extends ParkingFilterPlace {
+  lat: number;
+  lng: number;
+  source?: string;
+  priceText?: string;
+  note?: string;
+  disabledSpaces?: number;
+  mcSpaces?: number;
+  evSpaces?: number;
+}
+
+/** Samma plats: lika namn (skiftläge ignoreras) eller namn = adress, inom 100 m, gatu-/markparkering. */
+export function isSameSpot(first: SpotPlace, second: SpotPlace): boolean;
+/** Slår ihop två kort för samma plats; oeniga källor om avgift ger "Pris osäkert" med båda uppgifterna i noten. */
+export function mergeSameSpot<T extends SpotPlace>(first: T, second: T): T;
+/** Slår ihop kort (med .place) som är samma plats; första kortets ordning och avstånd behålls. */
+export function mergeSameSpotMatches<M extends { place: T }, T extends SpotPlace>(matches: M[]): M[];
+
 export interface ParsedSearchQuery {
   tariff: number | null;
   filter: "free" | "garage" | "street" | "disabled" | "ev" | "mc" | "resident" | null;

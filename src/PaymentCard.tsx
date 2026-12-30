@@ -147,7 +147,7 @@ export function PaymentCard({ place, tariff, openExternalUrl }: PaymentCardProps
         </div>
       ) : null}
 
-      <span>{guide.note}</span>
+      {guide.note ? <span>{guide.note}</span> : null}
     </div>
   );
 }

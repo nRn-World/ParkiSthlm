@@ -340,7 +340,8 @@ const WORDS: [RegExp, string][] = [
   [/\bplatsen\b/g, "the place"], [/\bplats\b/g, "spot"], [/\bPlats\b/g, "Spot"],
   [/\bparkeringsklubb\b/g, "parking club"],
   [/\bkundklubb\b/g, "loyalty club"], [/\bklubb\b/g, "club"], [/\bKlubb\b/g, "Club"],
-  [/\bSe\b/g, "See"], [/\bse\b/g, "see"],
+  // Domäner som helio.se och parkaden.se lämnas orörda: "se" efter punkt är en del av adressen.
+  [/(?<![\p{L}\d.\/@-])Se(?![\p{L}\d\/-])/gu, "See"], [/(?<![\p{L}\d.\/@-])se(?![\p{L}\d\/-])/gu, "see"],
   [/\böppen\b/g, "open"], [/\bÖppen\b/g, "Open"], [/\böppet\b/g, "open"], [/\bÖppet\b/g, "Open"],
   [/\bplatser\b/g, "spaces"], [/\bPlatser\b/g, "Spaces"],
   [/\bverifierad\b/g, "verified"], [/\bverifierat\b/g, "verified"], [/\bVerifierad\b/g, "Verified"],
@@ -363,6 +364,19 @@ const WORDS: [RegExp, string][] = [
   [/\bPågår nu till\b/g, "Running until"],
   [/\bI morgon\b/g, "Tomorrow"], [/\bIdag\b/g, "Today"], [/\bidag\b/g, "today"],
   [/\bkvar\b/g, "left"],
+  // Taxetabeller (gatuparkering och garage): ord som annars blir kvar på svenska.
+  [/(?<![\p{L}])Besöksparkering(?![\p{L}])/gu, "Visitor parking"], [/(?<![\p{L}])Kvällsparkering(?![\p{L}])/gu, "Evening parking"],
+  [/(?<![\p{L}])Vardag(?![\p{L}])/gu, "Weekday"], [/(?<![\p{L}])vardag(?![\p{L}])/gu, "weekday"],
+  [/(?<![\p{L}])helg(?![\p{L}])/gu, "weekend"], [/(?<![\p{L}])Helg(?![\p{L}])/gu, "Weekend"],
+  [/(?<![\p{L}])kväll(?![\p{L}])/gu, "evening"], [/(?<![\p{L}])kvällar(?![\p{L}])/gu, "evenings"],
+  [/(?<![\p{L}])Mån-fre(?![\p{L}])/gu, "Mon–Fri"], [/(?<![\p{L}])lör-sön(?![\p{L}])/gu, "Sat–Sun"], [/(?<![\p{L}])sön-(?![\p{L}])/gu, "Sun–"],
+  [/(?<![\p{L}])därefter(?![\p{L}])/gu, "then"], [/(?<![\p{L}])påbörjad(?![\p{L}])/gu, "started"],
+  [/(?<![\p{L}])gratis(?![\p{L}])/gu, "free"], [/(?<![\p{L}])Gratis(?![\p{L}])/gu, "Free"],
+  [/(?<![\p{L}])Maxtaxa(?![\p{L}])/gu, "Maximum charge"], [/(?<![\p{L}])maxtaxa(?![\p{L}])/gu, "maximum charge"],
+  [/(?<![\p{L}])Första timmen(?![\p{L}])/gu, "First hour"], [/(?<![\p{L}])timmen(?![\p{L}])/gu, "hour"],
+  [/(?<![\p{L}])per dag(?![\p{L}])/gu, "per day"], [/(?<![\p{L}])per påbörjad(?![\p{L}])/gu, "per started"],
+  [/(?<![\p{L}])platser(?![\p{L}])/gu, "spaces"], [/(?<![\p{L}])laddplatser(?![\p{L}])/gu, "charging spaces"],
+  [/(?<![\p{L}])fri höjd(?![\p{L}])/gu, "clearance height"], [/(?<![\p{L}])Zonkod(?![\p{L}])/gu, "Zone code"],
 ];
 const wordwise = (value: string) => WORDS.reduce((text, [pattern, to]) => text.replace(pattern, to), value);
 
@@ -377,6 +391,8 @@ function post(value: string): string {
     .replace(/(?<![\p{L}])kr\/natt(?![\p{L}])/gu, "SEK/night")
     .replace(/(?<![\p{L}])kr\/vecka(?![\p{L}])/gu, "SEK/week")
     .replace(/(?<![\p{L}])kr\/min(?![\p{L}])/gu, "SEK/min")
+    .replace(/(?<![\p{L}])kr\/(\d+) min(?![\p{L}])/gu, "SEK/$1 min")
+    .replace(/(?<![\p{L}])kr per (\d+) min(?![\p{L}])/gu, "SEK per $1 min")
     .replace(/(?<![\p{L}])kr\/kwh/giu, "SEK/kWh")
     .replace(/(?<![\p{L}\/])kr(?![\p{L}\/])/gu, "SEK")
     .replace(/(\d) tim(?![\p{L}])/gu, "$1 h")

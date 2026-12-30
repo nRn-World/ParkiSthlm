@@ -74,16 +74,15 @@ export const PUBLIC_FACILITY_SOURCES: PublicFacilitySource[] = [
     note: "Parkering enligt Hilton Stockholm Slussen (hämtad 2026-12-19). Två publika belopp från samma källa: 525 kr/dygn för gästparkering (self-parking, täckt garage) och timstegen 200/400/600 kr för 1-3/3-6/6-9 timmar med 900 kr för hela 24 timmar – timsteget prissätter ett besök, dygnspriset en övernattning. Hotellets garage vid Guldgränd 8; adressen saknades i kartdatan. Skyltningen på platsen gäller alltid.",
   },
   {
-    // helio.se – endast månadshyra för garageplats publiceras, ingen besökstaxa.
+    // helio.se – bara månadshyra för garageplats anges, ingen besökstaxa. Garagets gatuadress lämnas medvetet utan: källan anger både nr 14 och 16.
     match: /^helio slussen/i,
     operator: "Helio",
-    address: "Peter Myndes Backe 16",
     area: "Slussen",
     priceText: "Månadshyra från 3 500 kr/månad ex moms",
     rateList: ["Garageplats Slussen: från 3 500 kr/månad ex moms (månadshyra, ingen besökstaxa)"],
     rateSource: "Helio",
     facilityUrl: "https://helio.se/sv/garageplats-stockholm/",
-    note: "Helio publicerar ingen besökstaxa – priset är månadshyra för en garageplats, från 3 500 kr/månad ex moms (helio.se, kontrollerad 2026-12-23). Helios garageplatssida anger garaget som Peter Myndes Backe 14. Avgiften för tillfälligt besök anges vid infarten.",
+    note: "Helios garageplatssida (helio.se, kontrollerad 2026-12-23) anger bara månadshyra för en garageplats. Ingen besökstaxa anges där. Skyltningen på platsen gäller.",
   },
   {
     // Öppna data för P-hus Slussen finns inte i stadens förteckning.
@@ -1759,7 +1758,8 @@ export const PUBLIC_FACILITY_SOURCES: PublicFacilitySource[] = [
   },
   {
     // Swedavias prislista (2026-12-23) nämner inte P1 Långtidsparkering – bara P2 Beta och P3 Alfa.
-    match: /^p1 långtidsparkering/i,
+    // Samma anläggning står i källorna som "P1 Långtidsparkering vid E4 …" och "Långtidsparkering P1".
+    match: /^(p1 långtidsparkering|långtidsparkering p1)\b/i,
     operator: "Swedavia",
     area: "Arlanda",
     priceText: "Pris osäkert",

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { buildSearchPlan, matchesParkingFilters, matchesSearchText, parseSearchQuery, searchRelevance } from "../src/parking-filter-logic.mjs";
+import { buildSearchPlan, isSameSpot, matchesParkingFilters, matchesPlaceTypeFilters, matchesSearchText, mergeSameSpot, mergeSameSpotMatches, parseSearchQuery, searchRelevance } from "../src/parking-filter-logic.mjs";
 
 const isGarage = (place) => place.kind === "garage";
 const isEv = (place) => (place.evSpaces ?? 0) > 0;
@@ -60,3 +60,68 @@ assert.equal(buildSearchPlan([hornsgatan, ymervagen], "Hornsgatan 15").partial, 
 assert.deepEqual(buildSearchPlan([hornsgatan, ymervagen], "Hornsgatan 99"), { phrase: "Hornsgatan", partial: true, dropped: ["99"] }, "husnummer får släppas, så adressen visar gatan");
 
 console.log("Alla kompositionstester för parkeringsfilter godkända.");
+
+// --- Garage + Gata: platstyperna är alternativ (ELLER), attribut fortsatt OCH ---
+const typeArgs = { isGarage, isStreet };
+const konserthusGarage = { name: "Konserthusgaraget", address: "Klarabergsviadukten 7", area: "Norrmalm", kind: "garage", free: false };
+const sveavagenStreet = { name: "Gatuparkering", address: "Sveavägen 20", area: "Norrmalm", kind: "street", free: false };
+const spangaStreet = { name: "Spånga torg", address: "Skrytetorpsvägen", area: "Spånga", kind: "street", free: true };
+assert.equal(matchesPlaceTypeFilters(konserthusGarage, ["garage", "street"], typeArgs), true, "Garage + Gata visar garage");
+assert.equal(matchesPlaceTypeFilters(sveavagenStreet, ["garage", "street"], typeArgs), true, "Garage + Gata visar gatuparkering");
+assert.equal(matchesPlaceTypeFilters(spangaStreet, ["garage", "street"], typeArgs), true, "Garage + Gata visar gatuparkering utan garage");
+assert.equal(matchesPlaceTypeFilters(konserthusGarage, ["garage"], typeArgs), true, "Garage ensamt");
+assert.equal(matchesPlaceTypeFilters(sveavagenStreet, ["garage"], typeArgs), false, "Garage ensamt utesluter gata");
+assert.equal(matchesPlaceTypeFilters(konserthusGarage, ["street"], typeArgs), false, "Gata ensamt utesluter garage");
+assert.equal(matchesPlaceTypeFilters(konserthusGarage, [], typeArgs), true, "inga filter");
+assert.equal(matchesPlaceTypeFilters(konserthusGarage, ["free"], typeArgs), true, "attributfilter påverkar inte typregeln");
+// Attributfilter fortsätter kombineras med OCH: Garage + Elbil och Gata + Elbil oförändrade.
+assert.equal(matchesParkingFilters(paidEv, { matchesCategory: (place) => matchesPlaceTypeFilters(place, ["garage", "ev"], typeArgs) && isEv(place) }), false, "Garage + Elbil: gatuladdplats är inte garage");
+assert.equal(matchesParkingFilters(paidEv, { matchesCategory: (place) => matchesPlaceTypeFilters(place, ["street"], typeArgs) && isEv(place) }), true, "Gata + Elbil: gatuladdplats visas");
+assert.equal(matchesParkingFilters(freeStreet, { matchesCategory: (place) => matchesPlaceTypeFilters(place, ["garage", "street"], typeArgs) && place.free === true }), true, "Garage + Gata + Gratis: gratis gatuplats");
+assert.equal(matchesParkingFilters(sveavagenStreet, { matchesCategory: (place) => matchesPlaceTypeFilters(place, ["garage", "street"], typeArgs) && place.free === true }), false, "Garage + Gata + Gratis: betald gatuplats utesluts");
+
+// --- Samma plats nära Spånga IP (skiftläge, adress = namn, oeniga källor) ---
+const spangaOsm = { id: "osm-spanga", name: "Spånga torg", address: "Adress saknas", area: "Stockholm", source: "osm", kind: "surface", free: true, priceText: "Avgiftsfri enligt OpenStreetMap", note: "Markerad som avgiftsfri i OpenStreetMap.", lat: 59.381661, lng: 17.897631 };
+const spangaCity = { id: "city-spanga", name: "Spånga Torg", address: "Spånga Torg", area: "Stockholms stad · Solhem", source: "stockholm-open-data", kind: "street", free: true, disabledSpaces: 1, priceText: "Taxa enligt Stockholms stad: avgiftsfri", note: "Föreskrift: 0180 2008-09109", lat: 59.381556, lng: 17.8976545 };
+const sotingOsm = { id: "osm-soting", name: "Parkering Sotingeplan", address: "Sotingeplan", area: "Spånga", source: "osm", kind: "surface", free: false, priceText: "Pris ej verifierat", note: "OpenStreetMap anger att avgift finns men uppger inget belopp.", lat: 59.39189, lng: 17.906056 };
+const sotingCity = { id: "city-soting", name: "Parkering för rörelsehindrade", address: "Sotingeplan", area: "Stockholms stad · Tensta", source: "stockholm-open-data", kind: "street", free: true, disabledSpaces: 1, priceText: "Taxa enligt Stockholms stad: avgiftsfri", note: "Föreskrift: 0180 2025-06361", lat: 59.3922335, lng: 17.905766 };
+const spangaTorgvag = { id: "city-torgvag", name: "Avgiftsfri parkering", address: "Spånga Torgväg", area: "Stockholms stad · Solhem", source: "stockholm-open-data", kind: "street", free: true, lat: 59.38111, lng: 17.89807 };
+assert.equal(isSameSpot(spangaOsm, spangaCity), true, "Spånga torg och Spånga Torg är samma plats (skiftläge)");
+assert.equal(isSameSpot(sotingOsm, sotingCity), true, "Parkering Sotingeplan och rörelsehindrad-kortet på Sotingeplan");
+assert.equal(isSameSpot(spangaOsm, sotingOsm), false, "olika platser slås inte ihop");
+assert.equal(isSameSpot(spangaTorgvag, { ...spangaTorgvag, id: "x" }), false, "generiskt namn slås inte ihop");
+assert.equal(isSameSpot(spangaOsm, { ...spangaCity, lat: 59.3900, lng: 17.9000 }), false, "samma namn men över 100 m är en annan plats");
+const merged = mergeSameSpot(spangaOsm, spangaCity);
+assert.equal(merged.free, true, "båda gratis – gratis behålls");
+assert.equal(merged.disabledSpaces, 1, "rörelsehindrat från stadens föreskrift behålls");
+assert.equal(merged.area, "Stockholms stad · Solhem", "stadens område före generiskt Stockholm");
+const soting = mergeSameSpot(sotingOsm, sotingCity);
+assert.equal(soting.name, "Parkering Sotingeplan", "generiskt namn byts mot riktigt namn");
+assert.equal(soting.free, false, "oeniga källor: inte gratis");
+assert.match(soting.priceText, /^Pris osäkert/, "oeniga källor: pris osäkert");
+assert.match(soting.note, /Källorna är oense om avgiften/, "båda påståendena står i noten");
+assert.equal(soting.disabledSpaces, 1, "rörelsehindrat behålls även vid oenighet");
+const listed = mergeSameSpotMatches([
+  { place: spangaOsm, distance: 0.74 },
+  { place: sotingOsm, distance: 0.52 },
+  { place: spangaTorgvag, distance: 0.76 },
+  { place: spangaCity, distance: 0.75 },
+  { place: sotingCity, distance: 0.56 },
+]);
+assert.equal(listed.length, 3, "fem kort blir tre platser");
+assert.equal(listed[0].place.name, "Spånga Torg", "ordningen följer första förekomsten; stadens namn är basen");
+assert.equal(listed[1].place.name, "Parkering Sotingeplan", "Sotingeplan blir ett kort");
+assert.equal(listed[1].distance, 0.52, "första avståndet behålls");
+
+// --- Arlanda P1: två namn för samma långtidsparkering ---
+const p1Ocm = { id: "ocm-p1", name: "P1 Långtidsparkering", address: "Stockholm Arlanda Airport", area: "Stockholm-Arlanda", source: "ocm", kind: "charger", free: false, priceText: "Pris osäkert", lat: 59.6498, lng: 17.9302 };
+const p1Osm = { id: "osm-p1", name: "Långtidsparkering P1", address: "Stockholm", area: "Stockholm", source: "osm", kind: "surface", free: false, priceText: "Pris ej verifierat", lat: 59.6512, lng: 17.9288 };
+const p2Beta = { id: "ocm-p2", name: "P2 Beta Långtidsparkering", address: "Stockholm Arlanda Airport", area: "Stockholm-Arlanda", source: "ocm", kind: "charger", free: false, priceText: "SEK 899/week", lat: 59.6525, lng: 17.9305 };
+assert.equal(isSameSpot(p1Ocm, p1Osm), true, "P1 Långtidsparkering och Långtidsparkering P1 är samma anläggning");
+assert.equal(isSameSpot(p1Ocm, p2Beta), false, "P2 Beta är inte P1");
+assert.equal(isSameSpot(p1Ocm, { ...p1Osm, lat: 59.70, lng: 17.95 }), false, "P1 över 1 km bort slås inte ihop");
+const p1Merged = mergeSameSpot(p1Ocm, p1Osm);
+assert.equal(p1Merged.name, "P1 Långtidsparkering", "ett rent namn");
+assert.equal(p1Merged.priceText, "Pris osäkert", "pris osäkert behålls när båda saknar verifierat pris");
+
+console.log("parking filter logic tests passed");
