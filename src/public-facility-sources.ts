@@ -79,7 +79,7 @@ export const PUBLIC_FACILITY_SOURCES: PublicFacilitySource[] = [
     operator: "Helio",
     area: "Slussen",
     priceText: "Månadshyra från 3 500 kr/månad ex moms",
-    rateList: ["Garageplats Slussen: från 3 500 kr/månad ex moms (månadshyra, ingen besökstaxa)"],
+    rateList: ["Garageplats Slussen: från 3 500 kr/månad ex moms (månadshyra)"],
     rateSource: "Helio",
     facilityUrl: "https://helio.se/sv/garageplats-stockholm/",
     note: "Helios garageplatssida (helio.se, kontrollerad 2026-12-23) anger bara månadshyra för en garageplats. Ingen besökstaxa anges där. Skyltningen på platsen gäller.",

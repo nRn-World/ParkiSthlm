@@ -1031,6 +1031,9 @@ function isHardJunkRecord(place: ParkingPlace): boolean {
   // Testposter från källorna ska aldrig visas – även när källan skiljer med
   // skiljetecken ("TEST, Skeppsbron", "TEST-Skeppsbron").
   if (/(^|[^a-z])test([^a-z]|$)/.test(name) || name.includes("epspot")) return true;
+  // Ett namn som bara är en knappetikett ("Hämta" → "Fetch") är ingen plats – det kommer från en
+  // felinläst källpost, inte från en parkering.
+  if (/^(hämta|fetch)$/.test(name)) return true;
   // Personal-/anställningsparkering är inte allmän parkering.
   if (/\bstaff parking\b|\bpersonalparkering\b/.test(name)) return true;
   // Appen gäller Storstockholm – poster utanför regionen (Malmö, Nyköping, Nässjö …) hör inte hemma,
@@ -2521,6 +2524,14 @@ function stripShownSentences(text: string | undefined, ...shown: Array<string | 
   const parts = (text ?? "").split(/(?<=[.!?])\s+/).map((part) => part.trim()).filter(Boolean);
   const skip = shown.filter(Boolean).map((part) => (part as string).trim().toLowerCase());
   return parts.filter((part) => !skip.includes(part.toLowerCase())).join(" ");
+}
+
+// Stockholm Parkerings notis upprepar taxorna som redan står i "Taxor enligt …"-raden.
+// I detaljen visas därför bara källhänvisningen och anläggningsnumret; datat ändras inte.
+function detailNoteText(place: ParkingPlace, ...shown: Array<string | null | undefined>): string {
+  const note = stripShownSentences(place.note, ...shown);
+  if ((place.rateList?.length ?? 0) === 0) return note;
+  return note.replace(/^(Pris enligt Stockholm Parkering \(Stockholms stad\) för anläggning [^:]+):.*$/, "$1.");
 }
 
 // Antal laddpunkter som källan faktiskt specificerar (summan av kontaktuppgifterna).
@@ -6638,7 +6649,7 @@ function App() {
             {selectedParking.source === "api" && selectedParking.kind === "garage" ? (
               <p className="occupancy-note"><strong>Beläggning:</strong> live saknas i öppna data. Kapaciteten ovan är total kapacitet, inte lediga platser just nu.</p>
             ) : null}
-            {selectedParkingOfficialRate ? (
+            {selectedParkingOfficialRate && (selectedParking.rateList?.length ?? 0) === 0 ? (
               <div className="rate-card">
                 <CircleAlert size={17} />
                 <div>
@@ -6732,7 +6743,7 @@ function App() {
             )}
             <p className="place-note"><CircleAlert size={15} />{selectedParkingTariff
               ? TARIFFS[selectedParkingTariff].hours
-              : stripShownSentences(selectedParking.note, selectedGarageZoneNote, selectedParkingOfficialRate)}</p>
+              : detailNoteText(selectedParking, selectedGarageZoneNote, selectedParkingOfficialRate)}</p>
             {selectedParking && selectedNavigation ? (
               <PaymentCard place={selectedParking} tariff={selectedParkingTariff} openExternalUrl={openExternalUrl} />
             ) : null}

@@ -76,7 +76,30 @@ const WEEKDAY_EN: Record<string, string> = {
   måndag: "Monday", tisdag: "Tuesday", onsdag: "Wednesday", torsdag: "Thursday",
   fredag: "Friday", lördag: "Saturday", söndag: "Sunday",
 };
+// Föreskriftsrader: veckodag/tider och tidsfönster ("vardag utom vardag före sön- och helgdag") översätts ordagrant.
+const DAYPHRASE = (value: string) => value
+  .replace(/vardag utom vardag före sön- och helgdag/g, "weekdays except the day before Sundays and public holidays")
+  .replace(/dag före helgdag/g, "day before public holiday")
+  .replace(/sön- och helgdag/g, "Sundays and public holidays")
+  .replace(/vardagar/g, "weekdays")
+  .replace(/vardag/g, "weekdays")
+  .replace(/helgdag/g, "public holiday")
+  .replace(/måndag|tisdag|onsdag|torsdag|fredag|lördag|söndag/g, (day) => WEEKDAY_EN[day] ?? day);
+const regulationTail = (value: string) => value
+  .replace(/^föreskrifter för samma sträcka anger (.+?)\.?$/, (_, rest: string) => `the regulations for the same stretch state ${rateWords2(rest)}.`)
+  .replace(/^källorna anger olika pris\.?$/, "the sources give different prices.");
+const rateWords2 = (value: string) => value
+  .replace(/taxa\s+(\d+)/gi, "rate $1")
+  .replace(/avgiftsfri/gi, "free of charge")
+  .replace(/ och /g, " and ");
 const PATTERNS: Pattern[] = [
+  // Källhänvisningen till Stockholm Parkerings anläggning (utan taxorna, se "Taxor enligt …").
+  [/^Pris enligt Stockholm Parkering \(Stockholms stad\) för anläggning (\S+)\.$/, (m) => `Price per Stockholm Parking (City of Stockholm) for facility ${m[1]}.`],
+  // Föreskrift med tidsfönster, med eller utan veckodag (\"vardag utom …\") och med "Pris osäkert"-slutet.
+  [/^Föreskrift: ([^·]+?) · (vardag utom vardag före sön- och helgdag|måndag|tisdag|onsdag|torsdag|fredag|lördag|söndag) (\d{1,2}:\d{2}[–-]\d{1,2}:\d{2}) Pris osäkert: (.+)$/, (m) => `Regulation: ${m[1]} · ${DAYPHRASE(m[2])} ${m[3]} Price uncertain: ${regulationTail(m[4])}`],
+  [/^Föreskrift: ([^·]+?) · Max (\d+) (min|tim) · (.+)$/, (m) => `Regulation: ${m[1]} · max ${m[2]} ${m[3] === "tim" ? "h" : "min"} · ${DAYPHRASE(m[4])}`],
+  // Adressrad med våningsplan: "Arenavägen 25 plan 3 · Johanneshov" → "… level 3 · Johanneshov".
+  [/^(?!Taxa|Föreskrift)([^·]+?) [Pp]lan (\d+) · ([^·]+)$/, (m) => `${m[1]} level ${m[2]} · ${m[3]}`],
   [/^Taxa (\d+)$/, (m) => `Tariff ${m[1]}`],
   [/^Taxa (\d+) enligt gatumarkeringen för (.+)\. Kontrollera alltid skylten på plats\.$/, (m) => `Tariff ${m[1]} according to the street marking for ${m[2]}. Always check the sign on site.`],
   [/^Taxa (\d+) enligt Stockholms stads taxeområde för den här punkten\. Kontrollera alltid skylten på plats\.$/, (m) => `Tariff ${m[1]} according to the City of Stockholm's tariff zone for this point. Always check the sign on site.`],
