@@ -243,6 +243,10 @@ export function isSameSpot(first, second) {
   if (metresBetween(first, second) > SAME_SPOT_METRES) return false;
   const firstName = spotNameKey(first);
   const secondName = spotNameKey(second);
+  // Allmän ytparkering och gatuparkering på samma plats hålls isär när källorna är överens
+  // (t.ex. "Spånga torg", gratis yta, och "Spånga Torg", gratis gata med handikappplats: två kort).
+  // Är de oeniga om avgiften slås de ihop, så att kortet visar båda påståendena.
+  if (first.kind !== second.kind && first.free === second.free) return false;
   return (firstName !== "" && firstName === secondName)
     || (firstName !== "" && firstName === spotAddressKey(second))
     || (secondName !== "" && secondName === spotAddressKey(first));
@@ -271,7 +275,9 @@ export function mergeSameSpot(first, second) {
     tariff: base.tariff ?? other.tariff,
   };
   if (!agree) {
-    merged.note = `${(base.note ?? "").trim()} Källorna är oense om avgiften: OpenStreetMap och stadens föreskrift anger olika uppgifter. Skyltningen på platsen gäller.`.trim();
+    const baseNote = (base.note ?? "").trim();
+    const lead = baseNote && !/[.!?]$/.test(baseNote) ? `${baseNote}.` : baseNote;
+    merged.note = `${lead} Källorna är oense om avgiften: OpenStreetMap och stadens föreskrift anger olika uppgifter. Skyltningen på platsen gäller.`.trim();
   }
   return merged;
 }

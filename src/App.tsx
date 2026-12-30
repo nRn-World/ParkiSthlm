@@ -4253,6 +4253,8 @@ function App() {
     && selectedParking.priceText.length > 40
     ? selectedParking.priceText
     : null;
+  // Priset visas redan i en större ruta (taxelistan eller avgiftsrutan) – då visas inte samma pris i headern.
+  const priceBoxBelow = selectedParking != null && ((selectedParking.rateList?.length ?? 0) > 0 || (selectedParkingOfficialRate != null && (selectedParking.rateList?.length ?? 0) === 0));
   const selectedRateLabel = selectedParking?.rateSource
     ? `Avgift enligt ${selectedParking.rateSource}`
     : "Avgift enligt föreskrift";
@@ -6024,14 +6026,13 @@ function App() {
   const displayResults = useMemo(() => {
     const signatureOf = (place: ParkingPlace) => {
       const copy = placeListCopy(place);
-      // Skiftläge ignoreras: "Spånga Torg" och "Spånga torg" är samma plats. Pris och
-      // slag ingår fortfarande, så olika påståenden blir kvar som egna kort.
+      // Skiftläge ignoreras i signaturen; samma namn men olika typ (yta/gata) hålls isär i isSameSpot.
       return `${copy.heading.toLowerCase()}\u0000${copy.detail.toLowerCase()}\u0000${place.free ? "free" : place.tariff ?? normalize(place.priceText).slice(0, 24)}\u0000${place.kind}`;
     };
     const positions = new Map<string, number>();
     const grouped: typeof sortedResults = [];
-    // Nära en vald plats eller en textsökning: samma plats från två källor (\"Spånga torg\"
-    // och \"Spånga Torg\", \"Sotingeplan\") visas som ett kort. Den övergripande listan
+    // Nära en vald plats eller en textsökning: samma plats från två källor (\"Sotingeplan\")
+    // visas som ett kort. \"Spånga torg\" (yta) och \"Spånga Torg\" (gata) är två kort. Den övergripande listan
     // (Alla / Gratis) rörs inte, så att dess antal står kvar.
     const sameSpotRows = (limitToArea && areaScope) || searchText.trim()
       ? mergeSameSpotMatches(sortedResults)
@@ -6595,14 +6596,17 @@ function App() {
                   {selectedParkingCopy?.detail}
                   {selectedParkingCopy && !selectedParkingCopy.detail.includes(selectedParking.area) ? `, ${selectedParking.area}` : ""}
                 </p>
-                <span className="place-tariff" style={{ background: placeColor(selectedParking) }}>
-                  {placeTariffLabel(selectedParking)}
-                </span>
+                {/* Taxorna visas i "Taxor enligt …"-raden – samma pris två gånger i samma panel döljs här (zon-/gratisstatus visas kvar). */}
+                {!priceBoxBelow || selectedParking.free || isTariffId(selectedParking.tariff) || isFreeNow(selectedParking, priceNowByTariff) ? (
+                  <span className="place-tariff" style={{ background: placeColor(selectedParking) }}>
+                    {placeTariffLabel(selectedParking)}
+                  </span>
+                ) : null}
               </div>
             </div>
             <div className="place-facts">
               {/* Taxorna står redan i "Taxor enligt …"-raden – upprepa inte prisrubriken, om inte status (gratis nu) behöver visas. */}
-              {(selectedParking.rateList?.length ?? 0) === 0 || selectedParking.free || isFreeNow(selectedParking, priceNowByTariff) ? (
+              {selectedParking.free || isFreeNow(selectedParking, priceNowByTariff) ? (
                 <div className="place-fact"><small>Pris</small><strong>{selectedParking.free ? "Avgiftsfri" : isFreeNow(selectedParking, priceNowByTariff) ? freeNowLabel(selectedParking) : placeTariffLabel(selectedParking)}</strong></div>
               ) : null}
               {(selectedParking.rateList?.length ?? 0) > 0 ? (
