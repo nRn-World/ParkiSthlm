@@ -6601,7 +6601,10 @@ function App() {
               </div>
             </div>
             <div className="place-facts">
-              <div className="place-fact"><small>Pris</small><strong>{selectedParking.free ? "Avgiftsfri" : isFreeNow(selectedParking, priceNowByTariff) ? freeNowLabel(selectedParking) : placeTariffLabel(selectedParking)}</strong></div>
+              {/* Taxorna står redan i "Taxor enligt …"-raden – upprepa inte prisrubriken, om inte status (gratis nu) behöver visas. */}
+              {(selectedParking.rateList?.length ?? 0) === 0 || selectedParking.free || isFreeNow(selectedParking, priceNowByTariff) ? (
+                <div className="place-fact"><small>Pris</small><strong>{selectedParking.free ? "Avgiftsfri" : isFreeNow(selectedParking, priceNowByTariff) ? freeNowLabel(selectedParking) : placeTariffLabel(selectedParking)}</strong></div>
+              ) : null}
               {(selectedParking.rateList?.length ?? 0) > 0 ? (
                 <p className="place-price-note place-rate-list">
                   <strong>{`Taxor enligt ${selectedParking.rateSource ?? "Stockholm Parkering"}`}</strong>
